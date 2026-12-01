@@ -84,7 +84,8 @@ header .me .av{width:28px;height:28px;border-radius:50%;background:var(--yellow)
 .tabbar button.off{opacity:.45}
 
 /* 홈 */
-.home{display:grid;gap:16px}
+.home{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.home>*,.hcol>*{min-width:0}
 .hcol{display:contents}
 .hello{background:var(--navy);color:#fff;border-radius:22px;padding:22px 20px;position:relative;overflow:hidden;display:flex;align-items:center;gap:14px}
 .hello .hx{flex:1;min-width:0}
@@ -386,7 +387,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
   .savebar{bottom:0;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   .toast{bottom:calc(28px + env(safe-area-inset-bottom))}
   header .in{max-width:860px;padding:0 24px}
-  .home{grid-template-columns:1fr 1fr;align-items:start}
+  .home{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .home>.hello,.home>.notice,.hcol>.ncard-home,.hcol>.hv,.hcol>.hs,.hcol>#hPref{grid-column:1/-1}
   .lteams{grid-template-columns:1fr 1fr}
   .wide #vlist{grid-template-columns:repeat(2,1fr)}
@@ -412,7 +413,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
   header .ttl img{display:none}
   .wrap{max-width:1040px;padding:32px 40px 56px}
   .wrap.narrow{max-width:760px}
-  .home{grid-template-columns:repeat(3,1fr)}
+  .home{grid-template-columns:repeat(3,minmax(0,1fr))}
   .home>.hcol{display:grid;gap:16px;align-content:start}
   .home>.hl{grid-column:1/3}
   .home>.hr{grid-column:3}
@@ -1586,7 +1587,14 @@ async function ensureSurvey(force) {
   if (d.ok) { PARTS = d.parts; POS = d.positions; survey = d.survey; surveyDone = !!d.survey; surveyLoaded = true; }
   return survey;
 }
-const trainingStarted = () => !!daily && daily.days.some(d => inBatch(user, d.batch) && d.date <= daily.today);
+// 연수 시작: 연수일이 연달아 있는 구간(7일 안에 3일 이상)의 첫날부터. 혼자 떨어진 테스트용 날짜는 무시
+const trainingStarted = () => {
+  if (!daily) return false;
+  const ds = [...new Set(daily.days.filter(d => inBatch(user, d.batch)).map(d => d.date))].sort();
+  const ms = x => new Date(x + 'T00:00:00').getTime();
+  const start = ds.find(d => ds.filter(e => e >= d && ms(e) - ms(d) <= 6 * 864e5).length >= 3);
+  return !!start && start <= daily.today;
+};
 async function loadHomeSurvey() {
   await ensureSurvey();
   hs = { part: survey?.part || '', memo: survey?.memo || '', positions: [...(survey?.positions || [])] };
