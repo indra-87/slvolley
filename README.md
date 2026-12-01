@@ -21,6 +21,7 @@ index.html      연수생 앱 (홈 · 희망 조사 · 영상 자료실)
 ai.html         AI 동작 분석 (기존 앱, 통합 로그인으로 연결)
 admin.html      강사 관리자
 config.js       서버 주소 설정 (여기만 바꾸면 됨)
+assets/         로고(logo.png)와 홈 화면 아이콘(icon-180.png)
 supabase/
   functions/sv-api/index.ts         통합 API (Supabase Edge Function)
   migrations/001_sv_integrated.sql  통합 앱용 테이블

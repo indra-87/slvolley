@@ -4,8 +4,11 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
 <title>슬기로운 배구생활 - AI 동작 분석</title>
+<meta name="theme-color" content="#0B2A5E">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -14,51 +17,96 @@
 <script src="config.js"></script>
 <style>
 :root{
-  --navy:#14213D; --navy-2:#1F2F52; --navy-3:#2A3E68;
-  --coral:#FF6B4A; --coral-d:#E8542E; --coral-l:#FFE9E2;
-  --teal:#1FA98F; --teal-l:#E4F7F3;
-  --amber:#F5A623; --amber-l:#FFF3DD;
-  --info:#6D5BD0; --info-l:#EFEAFB;
-  --bg:#EEF1F6; --card:#FFFFFF; --line:#E2E7EF;
-  --text:#182236; --text-dim:#6B7688;
+  --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
+  --yellow:#F8BE34; --yellow-l:#FFF1CC;
+  --coral:#0B2A5E; --coral-d:#071E46; --coral-l:#FFF1CC;
+  --teal:#0F7A55; --teal-l:#D7F2E3;
+  --amber:#F8BE34; --amber-l:#FFF1CC;
+  --info:#5B45C6; --info-l:#EFEBFC;
+  --bg:#F3F5FA; --card:#FFFFFF; --line:#E3E8F1;
+  --text:#0B2A5E; --text-dim:#5B6478;
+  --navh:68px; --railw:100px; --sidew:256px;
 }
 *{box-sizing:border-box}
-body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text);margin:0;padding-bottom:84px;-webkit-tap-highlight-color:transparent}
-.disp{font-family:'Barlow Condensed','Noto Sans KR',sans-serif}
+body{font-family:'IBM Plex Sans KR','Noto Sans KR',sans-serif;background:var(--bg);color:var(--text);margin:0;padding-bottom:calc(var(--navh) + 40px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+.disp{font-family:'Jua','IBM Plex Sans KR',sans-serif;font-weight:400!important;letter-spacing:.01em}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px}
 .btn{touch-action:manipulation;user-select:none}
 .btn-primary{background:var(--coral);color:#fff;font-weight:700;border-radius:14px;transition:transform .12s, background .15s}
 .btn-primary:active{transform:scale(.97);background:var(--coral-d)}
+.btn-ai{background:var(--yellow)!important;color:var(--navy)!important}
 .btn-primary:disabled{background:#C9CFDA;color:#8890A0}
 .btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--text);border-radius:14px}
 .btn-ghost:active{transform:scale(.97);background:#F5F7FA}
-.tab-btn{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0 calc(9px + env(safe-area-inset-bottom));color:#9AA3B2;font-size:11px;font-weight:700}
-.tab-btn.active{color:var(--coral)}
-.tab-btn i{font-size:19px}
+/* AI 하위 탭: 위쪽 세그먼트 */
+#appNav{position:sticky;top:64px;z-index:35;background:var(--bg);padding:12px 16px 4px}
+#appNav .seg{width:100%;max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#E4E9F3;border-radius:14px;padding:4px}
+.tab-btn{position:relative;height:42px;border:0;border-radius:11px;background:transparent;color:var(--text-dim);font-size:13.5px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px}
+.tab-btn i{font-size:14px}
+.tab-btn.active{background:#fff;color:var(--navy);font-weight:700;box-shadow:0 1px 3px rgba(11,42,94,.15)}
+@media (max-width:380px){.tab-btn i{display:none}}
 .motion-btn{border:2px solid var(--line);border-radius:16px;background:#fff;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:700;font-size:13px;transition:all .15s}
-.motion-btn.sel{border-color:var(--coral);background:var(--coral-l);color:var(--coral-d)}
+.motion-btn.sel{border-color:var(--navy);background:var(--yellow-l);color:var(--navy)}
 .motion-btn .em{font-size:26px}
-.spinner{width:34px;height:34px;border:4px solid var(--coral-l);border-top-color:var(--coral);border-radius:50%;animation:spin .8s linear infinite}
+.spinner{width:34px;height:34px;border:4px solid #E3E8F1;border-top-color:var(--navy);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .pulse-dot{width:9px;height:9px;border-radius:50%;background:#EF4444;animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
-.count-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,33,61,.55);color:#fff;font-family:'Barlow Condensed';font-weight:800;font-size:96px;z-index:5}
+.count-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,33,61,.55);color:#fff;font-family:'Jua',sans-serif;font-weight:400;font-size:96px;z-index:5}
 .rec-badge{position:absolute;top:10px;left:10px;background:rgba(239,68,68,.92);color:#fff;font-size:12px;font-weight:700;padding:5px 10px 5px 8px;border-radius:20px;display:flex;align-items:center;gap:6px;z-index:5}
-.toast-corner{position:fixed;right:14px;bottom:96px;background:var(--navy);color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:12px;box-shadow:0 8px 24px rgba(20,33,61,.35);z-index:80;display:flex;align-items:center;gap:8px;max-width:78vw;transition:opacity .25s, transform .25s;opacity:0;transform:translateY(8px);pointer-events:none}
+.toast-corner{position:fixed;right:14px;bottom:calc(var(--navh) + 28px + env(safe-area-inset-bottom));background:var(--navy);color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:12px;box-shadow:0 8px 24px rgba(20,33,61,.35);z-index:80;display:flex;align-items:center;gap:8px;max-width:78vw;transition:opacity .25s, transform .25s;opacity:0;transform:translateY(8px);pointer-events:none}
 .toast-corner.show{opacity:1;transform:translateY(0)}
-.score-badge{font-family:'Barlow Condensed';font-weight:800;font-size:15px;padding:3px 11px;border-radius:20px;background:var(--navy);color:#fff}
+.score-badge{font-family:'Jua',sans-serif;font-weight:400;font-size:15px;padding:3px 11px;border-radius:20px;background:var(--navy);color:#fff}
 .mirrored{transform:scaleX(-1)}
 .frame-thumb{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1.5px solid var(--line);flex-shrink:0}
 .chip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:20px}
 .day-chip{flex-shrink:0;padding:7px 14px;border-radius:20px;font-size:12.5px;font-weight:700;border:1.5px solid var(--line);background:#fff;color:var(--text-dim);white-space:nowrap}
-.day-chip.sel{border-color:var(--coral);background:var(--coral-l);color:var(--coral-d)}
+.day-chip.sel{border-color:var(--navy);background:var(--navy);color:#fff}
 .trainee-row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;cursor:pointer}
 .trainee-row:active{background:#F5F7FA}
-.sheet-bg{position:fixed;inset:0;background:rgba(20,33,61,.6);z-index:100;display:flex;align-items:flex-end;justify-content:center}
+.sheet-bg{position:fixed;inset:0;background:rgba(11,30,70,.55);z-index:100;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;border-radius:22px 22px 0 0;width:100%;max-width:520px;max-height:88vh;overflow-y:auto;padding:22px 20px calc(22px + env(safe-area-inset-bottom))}
-.field{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 13px;font-size:14.5px;font-family:'Noto Sans KR';background:#F8F9FB;outline:none}
+.field{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 13px;font-size:14.5px;font-family:inherit;background:#FAFBFC;outline:none}
 .field:focus{border-color:var(--coral);background:#fff}
 ::-webkit-scrollbar{display:none}
+
+/* 메인 메뉴: 모바일 하단 플로팅 탭 / 태블릿 왼쪽 세로 메뉴 / PC 사이드바 (index.html과 같음) */
+.tabbar{position:fixed;z-index:60;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));height:var(--navh);background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:0 10px 28px rgba(11,42,94,.16);display:flex;align-items:stretch;padding:0 4px;max-width:560px;margin:0 auto}
+.tabbar .tb-brand,.tabbar .sec{display:none}
+.tabbar a,.tabbar button{flex:1;min-width:0;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:600;color:#6B7386;padding:0;text-decoration:none}
+.tabbar i{width:52px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.tabbar .l{display:none}
+.tabbar .on{color:var(--navy);font-weight:800}
+.tabbar .on i{background:var(--yellow-l)}
+header .hlogo{width:36px;height:36px;flex:none}
+@media (min-width:768px){
+  body{padding-left:var(--railw);padding-bottom:40px}
+  .tabbar{left:0;right:auto;top:0;bottom:0;width:var(--railw);height:auto;border-radius:0;border:0;box-shadow:none;background:var(--navy);flex-direction:column;align-items:center;justify-content:flex-start;padding:18px 0 22px;gap:6px;max-width:none;margin:0}
+  .tabbar .tb-brand{display:block;margin-bottom:14px}
+  .tabbar .tb-brand img{width:62px;height:62px;display:block}
+  .tabbar .tb-brand span{display:none}
+  .tabbar a,.tabbar button{flex:none;width:78px;height:66px;border-radius:16px;color:#C9D3E8;font-size:12px}
+  .tabbar i{width:auto;height:auto;background:none!important;font-size:20px}
+  .tabbar .on{background:rgba(248,190,52,.18);color:var(--yellow)}
+  .tabbar .me-tab{margin-top:auto}
+  header .hlogo{display:none}
+  .toast-corner{bottom:28px}
+  .sheet-bg{align-items:center}.sheet{border-radius:24px}
+}
+@media (min-width:1200px){
+  body{padding-left:var(--sidew)}
+  .tabbar{width:var(--sidew);align-items:stretch;padding:26px 16px 22px;gap:4px}
+  .tabbar .tb-brand{display:flex;align-items:center;gap:12px;padding:0 8px 22px;margin:0}
+  .tabbar .tb-brand img{width:54px;height:54px}
+  .tabbar .tb-brand span{display:flex;flex-direction:column;color:#fff;font-family:'Jua',sans-serif;font-size:18px;line-height:1.25;white-space:nowrap}
+  .tabbar .tb-brand small{font-family:'IBM Plex Sans KR',sans-serif;font-size:12px;color:var(--yellow);font-weight:600}
+  .tabbar .sec{display:flex}
+  .tabbar a,.tabbar button{width:auto;height:48px;flex-direction:row;justify-content:flex-start;gap:12px;padding:0 14px;font-size:15px;border-radius:12px}
+  .tabbar i{width:22px;font-size:18px}
+  .tabbar .s{display:none}.tabbar .l{display:inline}
+  .tabbar .tag-i{margin-left:auto;font-size:10px;font-weight:700;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:1px 6px}
+  .tabbar .me-tab{margin-top:auto;border-top:1px solid rgba(255,255,255,.14);border-radius:0;padding-top:12px;height:60px}
+}
 </style>
 </head>
 <body>
@@ -73,23 +121,55 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text
 
 
 <!-- 헤더 -->
-<header id="appHeader" class="sticky top-0 z-40" style="display:none;background:linear-gradient(135deg,var(--navy),var(--navy-2));">
+<header id="appHeader" class="sticky top-0 z-40" style="display:none;background:var(--navy);">
   <div class="max-w-[560px] mx-auto px-4 h-16 flex items-center justify-between">
     <a href="index.html" class="btn flex items-center justify-center rounded-full mr-2.5" style="width:36px;height:36px;flex:none;background:rgba(255,255,255,.12);color:#fff" aria-label="홈으로"><i class="fa-solid fa-house text-[14px]"></i></a>
     <div class="flex-1 min-w-0">
-      <div class="disp text-white font-extrabold text-[19px] leading-tight flex items-center gap-2">
-        <i class="fa-solid fa-volleyball text-[20px]" style="color:var(--coral)"></i> 슬기로운 배구생활
+      <div class="disp text-white text-[21px] leading-tight flex items-center gap-2">
+        <img class="hlogo" src="assets/logo.png" alt=""> <span>AI 동작 분석</span>
       </div>
-      <div class="text-[11px] font-semibold" style="color:#A9B4CC">AI 동작 분석 · 연수생 모드</div>
+      <div class="text-[11.5px] font-semibold truncate" style="color:#C9D3E8">촬영하면 AI 코치가 자세를 분석해요 · 연수생 모드</div>
     </div>
     <button id="btnProfile" class="btn flex items-center gap-2 rounded-full pl-2 pr-3 py-1.5" style="background:rgba(255,255,255,.12)">
-      <span class="w-6 h-6 rounded-full flex items-center justify-center text-white text-[12px] font-extrabold" style="background:var(--coral)" id="avatarInit">?</span>
+      <span class="w-6 h-6 rounded-full flex items-center justify-center text-white text-[12px] font-extrabold" style="background:var(--yellow);color:var(--navy)" id="avatarInit">?</span>
       <span class="text-white text-[12.5px] font-bold max-w-[76px] truncate" id="nameLabel">이름 입력</span>
     </button>
   </div>
 </header>
 
-<main id="appMain" class="max-w-[560px] mx-auto px-4 pt-4" style="display:none">
+<!-- AI 하위 탭 (위쪽) -->
+<nav id="appNav" aria-label="AI 동작 분석 메뉴" style="display:none">
+  <div class="seg">
+    <button class="tab-btn active" id="navAnalyze"><i class="fa-solid fa-user"></i>개인 분석</button>
+    <button class="tab-btn" id="navCapture"><i class="fa-solid fa-video"></i>영상 촬영</button>
+    <button class="tab-btn" id="navHistory"><i class="fa-solid fa-chart-line"></i>성장 기록</button>
+    <button class="tab-btn relative" id="navShared">
+      <i class="fa-solid fa-inbox"></i>영상함
+      <span id="sharedBadge" style="display:none;position:absolute;top:4px;right:8%;background:#B42318;color:#fff;font-size:9.5px;font-weight:800;min-width:15px;height:15px;border-radius:8px;align-items:center;justify-content:center;padding:0 3px">0</span>
+    </button>
+  </div>
+</nav>
+<!-- 메인 메뉴: 모바일 하단 플로팅 탭 / 태블릿 왼쪽 세로 메뉴 / PC 사이드바 -->
+<nav class="tabbar" id="tabbar" aria-label="주요 메뉴">
+  <div class="tb-brand"><img src="assets/logo.png" alt=""><span>슬기로운 배구생활<small>겨울방학 배구 연수</small></span></div>
+  <a href="index.html"><i class="fa-solid fa-house"></i><span>홈</span></a>
+  <a class="sec" href="index.html#notices"><i class="fa-solid fa-bullhorn"></i><span>공지사항</span></a>
+  <a class="sec" href="index.html#survey"><i class="fa-solid fa-clipboard-list"></i><span>연습 희망 조사</span></a>
+  <a href="index.html#diary"><i class="fa-solid fa-book"></i><span>배구일기</span></a>
+  <a class="on" href="ai.html" aria-current="page"><i class="fa-solid fa-wand-magic-sparkles"></i><span class="s">AI 분석</span><span class="l">AI 동작 분석</span></a>
+  <a href="index.html#videos"><i class="fa-solid fa-circle-play"></i><span class="s">연수 영상</span><span class="l">영상 자료실</span></a>
+  <a class="sec" href="index.html#review"><i class="fa-solid fa-heart"></i><span>연수 후기</span></a>
+  <a class="sec" href="admin.html" id="tbAdmin" style="display:none"><i class="fa-solid fa-user-shield"></i><span>강사 관리자</span><span class="tag-i l">강사 전용</span></a>
+  <button type="button" class="me-tab" id="tbMe"><i class="fa-solid fa-user"></i><span>내 정보</span></button>
+</nav>
+<script>
+(function () {
+  try { var u = JSON.parse(localStorage.getItem('sv_user') || 'null'); if (u && u.role === 'instructor') document.getElementById('tbAdmin').style.display = ''; } catch (e) {}
+  document.getElementById('tbMe').addEventListener('click', function () { document.getElementById('btnProfile').click(); });
+})();
+</script>
+
+<main id="appMain" class="max-w-[560px] mx-auto px-4 pt-3" style="display:none">
 
   <!-- ===== TAB 1: 동작 분석 ===== -->
   <section id="tabAnalyze">
@@ -142,7 +222,7 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text
       </div>
       <div class="grid grid-cols-3 gap-2 mt-2.5" id="previewButtons" style="display:none">
         <button id="btnRetake" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-rotate-left mr-1"></i>다시 촬영</button>
-        <button id="btnAnalyze" class="btn btn-primary py-3 text-[12.5px]"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI 피드백</button>
+        <button id="btnAnalyze" class="btn btn-primary btn-ai py-3 text-[12.5px]"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI 피드백</button>
         <button id="btnSaveLibraryPersonal" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-box-archive mr-1"></i>영상 저장</button>
       </div>
     </div>
@@ -238,7 +318,7 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text
       </div>
       <div class="grid grid-cols-3 gap-2 mt-2.5" id="capPreviewButtons" style="display:none">
         <button id="capBtnRetake" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-rotate-left mr-1"></i>다시 촬영</button>
-        <button id="capBtnSend" class="btn btn-primary py-3 text-[12.5px]"><i class="fa-solid fa-paper-plane mr-1"></i>보내기</button>
+        <button id="capBtnSend" class="btn btn-primary btn-ai py-3 text-[12.5px]"><i class="fa-solid fa-paper-plane mr-1"></i>보내기</button>
         <button id="capBtnSaveLibrary" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-box-archive mr-1"></i>영상 저장</button>
       </div>
     </div>
@@ -281,25 +361,14 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text
 
 </main>
 
-<!-- 하단 탭바 -->
-<nav id="appNav" class="fixed bottom-0 left-0 right-0 z-40 flex bg-white" style="display:none;border-top:1px solid var(--line)">
-  <div class="max-w-[560px] mx-auto w-full flex">
-    <button class="tab-btn active" id="navAnalyze"><i class="fa-solid fa-user"></i>개인 분석</button>
-    <button class="tab-btn" id="navCapture"><i class="fa-solid fa-video"></i>영상 촬영</button>
-    <button class="tab-btn" id="navHistory"><i class="fa-solid fa-chart-line"></i>성장 기록</button>
-    <button class="tab-btn relative" id="navShared">
-      <i class="fa-solid fa-inbox"></i>영상함
-      <span id="sharedBadge" style="display:none;position:absolute;top:2px;right:22%;background:#EF4444;color:#fff;font-size:9.5px;font-weight:800;min-width:15px;height:15px;border-radius:8px;align-items:center;justify-content:center;padding:0 3px">0</span>
-    </button>
-  </div>
-</nav>
+
 
 <!-- 연수생 확인 (초기 전체화면) -->
 <div id="loginScreen" style="display:none;position:fixed;inset:0;z-index:150;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;padding:32px">
   <div class="w-full" style="max-width:340px">
     <div class="text-center mb-6">
-      <i class="fa-solid fa-volleyball text-4xl mb-3" style="color:var(--coral)"></i>
-      <div class="disp text-[24px] font-extrabold">슬기로운 배구생활</div>
+      <img src="assets/logo.png" alt="" style="width:120px;height:120px;margin:0 auto 10px">
+      <div class="disp text-[26px]">슬기로운 배구생활</div>
       <p class="text-[13px] mt-1.5" style="color:var(--text-dim)">강사님께 안내받은 이름과 개인확인코드를 입력해주세요.</p>
     </div>
     <input id="loginName" class="field mb-2" type="text" placeholder="이름" maxlength="20"/>
@@ -2009,7 +2078,7 @@ function buildPdfContainer(records, title) {
       <div style="${idx === 0 ? "" : "border-top:2px solid #E2E7EF;margin-top:22px;padding-top:22px;"}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <div style="font-size:17px;font-weight:800">${escHtml(m.label)} · ${escHtml(dateStr)}</div>
-          <div style="font-size:15px;font-weight:800;background:#14213D;color:#fff;padding:4px 14px;border-radius:16px">${r.score ?? "-"}점</div>
+          <div style="font-size:15px;font-weight:800;background:#0B2A5E;color:#fff;padding:4px 14px;border-radius:16px">${r.score ?? "-"}점</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${frameImgs}</div>
         <div style="background:#E4F7F3;border-radius:10px;padding:12px 14px;margin-bottom:8px">
