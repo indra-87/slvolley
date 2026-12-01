@@ -21,8 +21,9 @@ const ADMIN_PASSWORD = Deno.env.get("ADMIN_PASSWORD") || "";
 
 const INSTRUCTOR = "강사";
 const USER_HOURS = 12, ADMIN_HOURS = 6, MAX_FAIL = 5, LOCK_MIN = 10;
-const FEATURES = ["survey", "ai", "videos", "diary", "review"] as const;
-const SV_FEATS = ["survey", "videos", "diary", "review"];
+const FEATURES = ["survey", "ai", "videos", "diary", "review", "daily", "aftercare"] as const;
+const SV_FEATS = ["survey", "videos", "diary", "review", "daily", "aftercare"];
+const DPARTS = ["리시브", "수비", "공격", "세트"]; // 매일 선택 연습 파트·에프터서비스 파트
 const PARTS = ["리시브", "수비", "공격", "세터(토스)"];
 const POS = ["레프트", "세터", "라이트", "센터(속공)", "앞차", "백차", "레프트백", "센터백", "라이트백"];
 const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); // KST
@@ -82,7 +83,7 @@ type Trainee = { id: number; name: string; code: string; batch: string; active: 
 const pub = (t: Trainee) => ({ id: t.id, name: t.name, batch: t.batch || "1기", role: t.batch === INSTRUCTOR ? "instructor" : "trainee" });
 
 async function featureMap(t: Trainee | null, role: string) {
-  if (role !== "trainee") return { survey: true, ai: role === "instructor", videos: true, diary: true, review: true };
+  if (role !== "trainee") return { survey: true, ai: role === "instructor", videos: true, diary: true, review: true, daily: true, aftercare: true };
   const mine = batchesOf(t!.batch);
   const [{ data: sf }, { data: master }, { data: bcs }] = await Promise.all([
     db.from("sv_features").select("*").in("batch", mine),
@@ -97,7 +98,7 @@ async function featureMap(t: Trainee | null, role: string) {
     else if (t!.enabled_override === false) ai = false;
     else ai = mine.some((b) => { const c = (bcs || []).find((x: any) => x.batch === b); return c ? !!c.enabled && within(c.active_until) : true; });
   }
-  return { survey: f("survey"), ai, videos: f("videos"), diary: f("diary"), review: f("review") };
+  return { survey: f("survey"), ai, videos: f("videos"), diary: f("diary"), review: f("review"), daily: f("daily"), aftercare: f("aftercare") };
 }
 
 async function getTrainee(id: number) {
@@ -119,10 +120,10 @@ async function surveyDone(id: number | null) {
   return (count || 0) > 0;
 }
 async function flags(id: number | null) {
-  if (!id) return { survey_done: false, diary_today: false, review_done: false };
+  if (!id) return { survey_done: false, diary_today: false, review_done: false, aftercare_done: false };
   const c = async (t: string, f: (q: any) => any) => { const { count } = await f(db.from(t).select("trainee_id", { count: "exact", head: true }).eq("trainee_id", id)); return (count || 0) > 0; };
-  const [a, b, r] = await Promise.all([c("sv_survey", (q) => q), c("sv_diary", (q) => q.eq("date", today())), c("sv_reviews", (q) => q)]);
-  return { survey_done: a, diary_today: b, review_done: r };
+  const [a, b, r, ac] = await Promise.all([c("sv_survey", (q) => q), c("sv_diary", (q) => q.eq("date", today())), c("sv_reviews", (q) => q), c("sv_aftercare", (q) => q)]);
+  return { survey_done: a, diary_today: b, review_done: r, aftercare_done: ac };
 }
 async function notice() {
   const { data } = await db.from("sv_config").select("value").eq("key", "notice").maybeSingle();
@@ -195,7 +196,7 @@ async function adminData() {
   const grid = batches.map((batch) => {
     const g = (k: string) => { const r = (sf || []).find((x: any) => x.batch === batch && x.feature === k); return { enabled: !!r?.enabled, ends: r?.ends || "" }; };
     const a = (bc || []).find((x: any) => x.batch === batch);
-    return { batch, survey: g("survey"), videos: g("videos"), diary: g("diary"), review: g("review"), ai: { enabled: a ? !!a.enabled : true, ends: a?.active_until || "" } };
+    return { batch, survey: g("survey"), videos: g("videos"), diary: g("diary"), review: g("review"), daily: g("daily"), aftercare: g("aftercare"), ai: { enabled: a ? !!a.enabled : true, ends: a?.active_until || "" } };
   });
   return json({ ok: true, trainees: tr || [], batches, features: grid, ai_master: master || { enabled: true }, notice: nt });
 }
@@ -326,7 +327,7 @@ async function traineeDelete(id: number) {
     if (!c1 && !c2 && !c3) mine.push(f);
   }
   // 기록 삭제 → 계정 삭제 (보관함·받은 영상은 계정 삭제 시 함께 지워짐)
-  const steps: [string, string][] = [["vball_records", "trainee_id"], ["sv_diary", "trainee_id"], ["sv_survey", "trainee_id"], ["sv_reviews", "trainee_id"], ["sv_notice_reads", "trainee_id"], ["sv_video_logs", "trainee_id"]];
+  const steps: [string, string][] = [["vball_records", "trainee_id"], ["sv_diary", "trainee_id"], ["sv_survey", "trainee_id"], ["sv_reviews", "trainee_id"], ["sv_notice_reads", "trainee_id"], ["sv_video_logs", "trainee_id"], ["sv_part_votes", "trainee_id"], ["sv_pos_wishes", "trainee_id"], ["sv_aftercare", "trainee_id"]];
   for (const [tb, col] of steps) {
     const { error } = await db.from(tb).delete().eq(col, id);
     if (error) return fail(`기록을 지우는 중 문제가 생겼어요 (${tb}): ${error.message}`, 500);
@@ -472,6 +473,111 @@ async function adminReviews() {
   return json({ ok: true, reviews: (r || []).map((x: any) => ({ ...x, name: by.get(x.trainee_id)?.name || "(삭제된 계정)", batch: by.get(x.trainee_id)?.batch || "" })) });
 }
 
+/* ---------------- 연수일: 선택 파트 투표 · 희망 포지션 · 배정 ---------------- */
+const dayOpen = (d: any) => !d.locked && d.date >= today();
+const nameMap = async (ids: number[]) => {
+  const u = [...new Set(ids.filter(Boolean))];
+  if (!u.length) return {} as Record<number, string>;
+  const { data } = await db.from("vball_trainees").select("id,name").in("id", u);
+  return Object.fromEntries((data || []).map((r: any) => [r.id, r.name])) as Record<number, string>;
+};
+const lineupIds = (data: any) => [...new Set([...(data?.participants || []), ...((data?.teams || []).flat())].map(Number))];
+// 연수생: 내 기수의 연수일(지난 7일~앞으로), 모두의 투표, 내 희망 포지션, 배포된 배정
+async function dailyGet(me: Trainee | null, role: string) {
+  const from = new Date(Date.now() + 9 * 36e5 - 7 * 864e5).toISOString().slice(0, 10);
+  let q = db.from("sv_days").select("*").gte("date", from).order("date");
+  if (role === "trainee") q = q.in("batch", batchesOf(me!.batch));
+  const { data: days } = await q;
+  const ids = (days || []).map((d: any) => d.id);
+  if (!ids.length) return json({ ok: true, today: today(), days: [], votes: [], wishes: [], lineups: [], names: {} });
+  const [{ data: votes }, { data: wishes }, { data: lines }] = await Promise.all([
+    db.from("sv_part_votes").select("day_id,trainee_id,part").in("day_id", ids),
+    me ? db.from("sv_pos_wishes").select("day_id,positions").in("day_id", ids).eq("trainee_id", me.id) : Promise.resolve({ data: [] } as any),
+    db.from("sv_lineups").select("day_id,data,published_at").in("day_id", ids).eq("published", true),
+  ]);
+  const names = await nameMap([...(votes || []).map((v: any) => v.trainee_id), ...(lines || []).flatMap((l: any) => lineupIds(l.data))]);
+  return json({ ok: true, today: today(), days: (days || []).map((d: any) => ({ ...d, open: dayOpen(d) })), votes: votes || [], wishes: wishes || [], lineups: lines || [], names });
+}
+async function dailySave(me: Trainee, b: any) {
+  const votes = Array.isArray(b.votes) ? b.votes.slice(0, 30) : [], wishes = Array.isArray(b.wishes) ? b.wishes.slice(0, 30) : [];
+  const ids = [...new Set([...votes, ...wishes].map((x: any) => Number(x.day_id)).filter(Boolean))];
+  if (!ids.length) return fail("저장할 내용이 없어요.");
+  const { data: days } = await db.from("sv_days").select("*").in("id", ids);
+  const mine = batchesOf(me.batch);
+  const ok = new Map((days || []).filter((d: any) => mine.includes(d.batch) || me.batch === INSTRUCTOR).map((d: any) => [d.id, d]));
+  const now = new Date().toISOString(), skipped: string[] = [];
+  for (const v of votes) {
+    const d: any = ok.get(Number(v.day_id));
+    if (!d || !d.part_vote) continue;
+    if (!dayOpen(d)) { skipped.push(d.date); continue; }
+    if (v.part === null || v.part === "") await db.from("sv_part_votes").delete().eq("day_id", d.id).eq("trainee_id", me.id);
+    else if (DPARTS.includes(v.part)) await db.from("sv_part_votes").upsert({ day_id: d.id, trainee_id: me.id, part: v.part, updated_at: now });
+  }
+  for (const w of wishes) {
+    const d: any = ok.get(Number(w.day_id));
+    if (!d || !d.system) continue;
+    if (!dayOpen(d)) { skipped.push(d.date); continue; }
+    const positions = [...new Set((Array.isArray(w.positions) ? w.positions : []).map(String).filter((p: string) => POS.includes(p)))].slice(0, 3);
+    await db.from("sv_pos_wishes").upsert({ day_id: d.id, trainee_id: me.id, positions, updated_at: now });
+  }
+  return json({ ok: true, skipped: [...new Set(skipped)] });
+}
+// 관리자: 기수의 연수일 전체 + 투표·희망·배정
+async function adminDays(batch: string) {
+  const { data: days } = await db.from("sv_days").select("*").eq("batch", batch).order("date");
+  const ids = (days || []).map((d: any) => d.id);
+  const [{ data: votes }, { data: wishes }, { data: lines }] = ids.length ? await Promise.all([
+    db.from("sv_part_votes").select("day_id,trainee_id,part,updated_at").in("day_id", ids),
+    db.from("sv_pos_wishes").select("day_id,trainee_id,positions,updated_at").in("day_id", ids),
+    db.from("sv_lineups").select("*").in("day_id", ids),
+  ]) : [{ data: [] }, { data: [] }, { data: [] }] as any;
+  return json({ ok: true, today: today(), days: (days || []).map((d: any) => ({ ...d, open: dayOpen(d) })), votes: votes || [], wishes: wishes || [], lineups: lines || [] });
+}
+async function adminDaySave(b: any) {
+  const batch = str(b.batch, 20);
+  if (!batch || batch === INSTRUCTOR) return fail("기수를 골라 주세요.");
+  const rows = (Array.isArray(b.days) ? b.days : [b]).slice(0, 20).map((x: any) => ({
+    ...(x.id ? { id: Number(x.id) } : {}), batch, date: String(x.date || ""), title: str(x.title, 40),
+    part_vote: x.part_vote !== false, system: x.system === true, locked: x.locked === true,
+  }));
+  if (rows.some((r: any) => !/^\d{4}-\d{2}-\d{2}$/.test(r.date))) return fail("날짜를 확인해 주세요.");
+  for (const r of rows) {
+    const { id, ...rest } = r as any;
+    const { error } = id ? await db.from("sv_days").update(rest).eq("id", id) : await db.from("sv_days").upsert(rest, { onConflict: "batch,date" });
+    if (error) return fail("저장하지 못했어요: " + (error.message.includes("duplicate") ? "같은 날짜가 이미 있어요." : error.message), 500);
+  }
+  return json({ ok: true });
+}
+async function adminLineupSave(b: any, who: string) {
+  const day_id = Number(b.day_id);
+  const { data: d } = await db.from("sv_days").select("id").eq("id", day_id).maybeSingle();
+  if (!d) return fail("연수일을 찾을 수 없어요.", 404);
+  const data = b.data && typeof b.data === "object" ? b.data : {};
+  if (JSON.stringify(data).length > 60000) return fail("배정 데이터가 너무 커요.");
+  const row: Record<string, unknown> = { day_id, data, updated_by: who, updated_at: new Date().toISOString() };
+  if ("published" in b) { row.published = b.published === true; row.published_at = b.published === true ? new Date().toISOString() : null; }
+  const { error } = await db.from("sv_lineups").upsert(row);
+  return error ? fail("저장하지 못했어요: " + error.message, 500) : json({ ok: true });
+}
+
+/* ---------------- 에프터서비스 ---------------- */
+async function aftercareSave(me: Trainee, b: any) {
+  if (typeof b.join_yes !== "boolean") return fail("참여 여부를 골라 주세요.");
+  const parts = [...new Set((Array.isArray(b.parts) ? b.parts : []).map(String).filter((p: string) => DPARTS.includes(p)))];
+  if (b.join_yes && !parts.length) return fail("연습하고 싶은 파트를 하나 이상 골라 주세요.");
+  const row = { trainee_id: me.id, join_yes: b.join_yes, parts: b.join_yes ? parts : [], memo: str(b.memo, 1000) || null, updated_at: new Date().toISOString() };
+  const { error } = await db.from("sv_aftercare").upsert(row);
+  return error ? fail("저장하지 못했어요.", 500) : json({ ok: true, aftercare: row });
+}
+async function adminAftercare() {
+  const [{ data: a }, { data: t }] = await Promise.all([
+    db.from("sv_aftercare").select("*"),
+    db.from("vball_trainees").select("id,name,batch,active").neq("batch", INSTRUCTOR).order("name"),
+  ]);
+  const by = new Map((a || []).map((r: any) => [r.trainee_id, r]));
+  return json({ ok: true, parts: DPARTS, rows: (t || []).map((x: any) => ({ ...x, aftercare: by.get(x.id) || null })) });
+}
+
 /* ---------------- 라우터 ---------------- */
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -507,6 +613,14 @@ Deno.serve(async (req) => {
       if (a === "diary_feedback") return await diaryFeedback(s.trainee, b);
       if (a === "diary_delete") { await db.from("sv_diary").delete().eq("trainee_id", s.trainee.id).eq("date", String(b.date || "")); return json({ ok: true }); }
     }
+    if (a === "daily_get") return need("daily") || await dailyGet(s.trainee, s.role);
+    if (a === "daily_save") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("daily") || await dailySave(s.trainee, b); }
+    if (s.trainee && a === "aftercare_get") {
+      const blocked = need("aftercare"); if (blocked) return blocked;
+      const { data } = await db.from("sv_aftercare").select("*").eq("trainee_id", s.trainee.id).maybeSingle();
+      return json({ ok: true, aftercare: data || null, parts: DPARTS });
+    }
+    if (s.trainee && a === "aftercare_save") return need("aftercare") || await aftercareSave(s.trainee, b);
     if (s.trainee && a === "review_get") {
       const blocked = need("review"); if (blocked) return blocked;
       const { data } = await db.from("sv_reviews").select("*").eq("trainee_id", s.trainee.id).maybeSingle();
@@ -541,6 +655,11 @@ Deno.serve(async (req) => {
         const { data } = await db.from("sv_video_logs").select("*").order("at", { ascending: false }).limit(500);
         return json({ ok: true, logs: data || [] });
       }
+      if (a === "admin_days") return await adminDays(str(b.batch, 20));
+      if (a === "admin_day_save") return await adminDaySave(b);
+      if (a === "admin_day_delete") { await db.from("sv_days").delete().eq("id", Number(b.id)); return json({ ok: true }); }
+      if (a === "admin_lineup_save") return await adminLineupSave(b, s.tok.n);
+      if (a === "admin_aftercare") return await adminAftercare();
       if (a === "admin_notices") return await adminNotices();
       if (a === "admin_notice_save") return await noticeSave(b, s.tok.n);
       if (a === "admin_notice_delete") { await db.from("sv_notices").delete().eq("id", Number(b.id)); return json({ ok: true }); }

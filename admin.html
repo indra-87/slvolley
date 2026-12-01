@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js"></script>
+<script src="assets/lineup.js"></script>
 <style>
 :root{--navy:#0B2A5E;--navy-2:#123671;--navy-3:#1E3D7A;--yellow:#F8BE34;--coral:#0B2A5E;--coral-d:#0B2A5E;--coral-l:#FFF1CC;--teal:#0F7A55;--teal-l:#D7F2E3;--amber-l:#FFF1CC;--info:#5B45C6;--info-l:#EFEBFC;--bg:#F3F5FA;--line:#E3E8F1;--text:#0B2A5E;--dim:#5B6478}
 *{box-sizing:border-box}
@@ -71,7 +72,7 @@ td.nw{white-space:nowrap}
 .frow .nm i{width:18px;text-align:center}
 .frow .dt{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
 .frow .dt input{max-width:160px;min-height:34px;padding:5px 8px;font-size:13px}
-.sw{position:relative;width:52px;height:30px;flex:none}
+.sw{position:relative;display:inline-block;width:52px;height:30px;flex:none;vertical-align:middle}
 .sw input{opacity:0;width:0;height:0}
 .sw span{position:absolute;inset:0;background:#CBD2DC;border-radius:999px;transition:.2s;cursor:pointer}
 .sw span::before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
@@ -115,6 +116,37 @@ tr.hit td{background:#FFF7F4}
 .batchchk{display:flex;gap:12px;flex-wrap:wrap;margin-top:4px}
 .batchchk label{display:flex;gap:6px;align-items:center;font-weight:700}
 #login{max-width:400px;margin:60px auto;padding:0 16px}
+/* 일정·투표·배정 */
+.dtab td .sw{transform:scale(.8);transform-origin:left center}
+.dtab tr.sel td{background:#FFF8E6}
+.vchips{display:flex;gap:4px;flex-wrap:wrap}
+.vchips span{font-size:12px;background:#EEF1F6;border-radius:999px;padding:1px 8px;white-space:nowrap}
+.vres{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.vres .vc{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.vres .vc b{font-size:15px}
+.vres .vc .nm{font-size:13px;line-height:1.7;margin-top:4px}
+.plist{display:flex;flex-wrap:wrap;gap:6px;max-height:260px;overflow:auto;padding:2px}
+.plist label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:5px 9px;font-size:13px;background:#fff}
+.plist label small{color:var(--dim)}
+.tcols{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:10px}
+.tcol{border:1px solid var(--line);border-radius:12px;padding:10px;background:#FBFCFD}
+.tcol h4{margin:0 0 6px;display:flex;justify-content:space-between;font-size:14px}
+.tp{display:flex;justify-content:space-between;gap:6px;width:100%;text-align:left;border:1.5px solid transparent;background:#fff;border-radius:9px;padding:5px 8px;margin-top:4px;font-size:13px}
+.tp small{color:var(--dim);font-size:11.5px;text-align:right}
+.tp.pick{border-color:var(--yellow);background:#FFF5D6}
+.plans{display:grid;gap:14px;margin-top:12px}
+.plan h4{margin:0 0 6px;font-size:15px}
+.pteams{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.amc{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--navy-2);border-radius:12px;padding:20px 6px 6px;position:relative}
+.amc::before{content:"네트";position:absolute;top:3px;left:0;right:0;text-align:center;font-size:10px;color:#A9B4CC;letter-spacing:.3em}
+.amc button{background:rgba(255,255,255,.08);border:2px solid transparent;border-radius:8px;color:#fff;padding:4px 2px;min-height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;line-height:1.25}
+.amc button small{font-size:10px;color:#A9B4CC;font-weight:500}
+.amc button.wish{background:#13875F}
+.amc button.wish small{color:#CFF3E2}
+.amc button.empty{opacity:.55}
+.amc button.pick{border-color:var(--yellow)}
+.legend2{font-size:12px;color:var(--dim);display:flex;gap:12px;flex-wrap:wrap;margin-top:6px}
+.legend2 i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
 .bad td{color:#DC2626}
 @media (max-width:640px){
   .wrap{padding:12px}
@@ -159,12 +191,14 @@ tr.hit td{background:#FFF7F4}
   <nav class="tabs"><div class="in" id="tabs">
     <button data-t="people" class="on">👥 연수생·강사</button>
     <button data-t="features">🔓 기수별 기능</button>
+    <button data-t="daily">🗳️ 일정·투표·배정</button>
     <button data-t="survey">📋 희망 조사 결과</button>
     <button data-t="videos">🎬 영상 자료실</button>
     <button data-t="logs">👀 열람 기록</button>
     <button data-t="notice">📢 공지사항</button>
     <button data-t="diary">📓 배구일기</button>
     <button data-t="reviews">💬 연수 후기</button>
+    <button data-t="aftercare">🤝 에프터서비스</button>
   </div></nav>
 
   <!-- 연수생·강사 -->
@@ -339,6 +373,43 @@ tr.hit td{background:#FFF7F4}
       <div class="scroll"><table class="cards"><thead><tr><th>날짜</th><th>이름</th><th>공·수·세</th><th>일기</th><th>AI</th></tr></thead><tbody id="dT"></tbody></table></div></div>
   </section>
 
+  <!-- 일정·투표·배정 -->
+  <section class="wrap hidden" data-s="daily">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div class="row"><select id="dyB" class="field" style="width:auto"></select><button class="btn g sm" id="dyReload"><i class="fa-solid fa-rotate"></i> 새로고침</button></div>
+      <button class="btn n" id="dyXls"><i class="fa-solid fa-file-excel"></i> 투표 결과 엑셀</button>
+    </div>
+    <div class="card">
+      <h3>연수 일정 등록</h3>
+      <p class="hint">날짜를 등록하면 연수생이 그날의 <b>선택 파트</b>(리시브·수비·공격·세트)를 미리 투표해요. <b>시스템 훈련·연습게임</b>을 켜면 희망 포지션도 받아요. 투표는 <b>연수 당일까지</b> 열려 있고, [마감]을 켜면 바로 닫혀요.</p>
+      <div class="grid">
+        <label class="lb">날짜<input id="dyDate" type="date" class="field"></label>
+        <label class="lb">메모 (선택)<input id="dyTitle" class="field" maxlength="40" placeholder="예) 3일차"></label>
+        <label class="lb" style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:13.5px"><input type="checkbox" id="dyPv" checked> 선택 파트 투표</label>
+        <label class="lb" style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:13.5px"><input type="checkbox" id="dySys"> 시스템 훈련·연습게임</label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn p" id="dyAdd">이 날 추가</button><button class="btn g" id="dyAdd5">이 날부터 평일 5일 추가</button></div>
+      <div id="dyMsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h3>연수 일정</h3>
+      <div class="scroll" style="margin-top:8px"><table class="cards dtab"><thead><tr><th>날짜</th><th>파트 투표</th><th>시스템 훈련</th><th>마감</th><th>투표 현황</th><th>희망 포지션·배정</th><th></th></tr></thead><tbody id="dyT"></tbody></table></div>
+    </div>
+    <div id="dyDetail"></div>
+  </section>
+
+  <!-- 에프터서비스 -->
+  <section class="wrap hidden" data-s="aftercare">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div class="row"><select id="acB" class="field" style="width:auto"></select><button class="btn g sm" id="acReload"><i class="fa-solid fa-rotate"></i> 새로고침</button></div>
+      <button class="btn n" id="acXls"><i class="fa-solid fa-file-excel"></i> 엑셀로 저장</button>
+    </div>
+    <div class="stats" id="acStats"></div>
+    <div class="card"><h3>연습하고 싶은 파트 (신청자, 중복 선택)</h3><div class="vres" id="acParts" style="margin-top:8px"></div></div>
+    <div class="card"><h3>응답 목록</h3><div class="scroll" style="margin-top:8px"><table class="cards"><thead><tr><th>이름</th><th>기수</th><th>참여</th><th>파트</th><th>하고 싶은 말</th><th>응답</th></tr></thead><tbody id="acT"></tbody></table></div></div>
+    <div class="card"><h3>아직 응답 안 한 사람 <span id="acNoCnt"></span></h3><div id="acNo" style="line-height:2"></div></div>
+  </section>
+
   <!-- 연수 후기 -->
   <section class="wrap hidden" data-s="reviews">
     <div class="row" style="margin-bottom:12px;justify-content:space-between">
@@ -425,6 +496,8 @@ function showTab(t) {
   if (t === 'notice') loadNotices();
   if (t === 'diary') loadDiaryA();
   if (t === 'reviews') loadReviews();
+  if (t === 'daily') loadDays();
+  if (t === 'aftercare') loadAc();
   window.scrollTo(0, 0);
 }
 
@@ -580,6 +653,8 @@ const FEAT = [
   ['diary', 'fa-book', '배구일기', '#2B6CB0'],
   ['videos', 'fa-circle-play', '영상 자료실', 'var(--teal)'],
   ['review', 'fa-heart', '연수 후기', '#C53071'],
+  ['daily', 'fa-check-to-slot', '선택 파트 투표·포지션 배정', '#7A5C00'],
+  ['aftercare', 'fa-handshake-angle', '에프터서비스 신청', 'var(--teal)'],
 ];
 function renderFeatures() {
   const g = $('fGrid'); g.innerHTML = '';
@@ -885,6 +960,231 @@ $('rXls').onclick = () => {
   const rows = [['이름', '기수', '별점', '한 줄', '후기', '홍보 동의', '표시 이름', '고름', '작성']].concat(RV.map(r => [r.name, r.batch, r.rating, r.best || '', r.content, r.consent ? 'O' : 'X', r.consent ? showName(r) : '', r.picked ? '⭐' : '', new Date(r.updated_at).toLocaleString('ko-KR')]));
   const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 10 }, { wch: 6 }, { wch: 5 }, { wch: 40 }, { wch: 70 }, { wch: 8 }, { wch: 14 }, { wch: 5 }, { wch: 20 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '연수후기'); XLSX.writeFile(wb, '연수후기.xlsx');
+};
+
+/* ---------------- 일정·투표·배정 ---------------- */
+const DPARTS = ['리시브', '수비', '공격', '세트'], DICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세트': '🙌' };
+const POSL = LINEUP.POS;
+const fmtD = d => { const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 1}/${x.getDate()}(${'일월화수목금토'[x.getDay()]})`; };
+let DY = null, dySel = null, SVY = null, LB = null, pickT = null, pickC = null;
+const tName = id => (D.trainees.find(t => t.id === Number(id)) || {}).name || '(삭제됨)';
+const members = b => D.trainees.filter(t => t.batch !== INST && t.active && inB(t, b)).sort((a, c) => ko(a.name, c.name));
+function fillBatchSel(id) { const el = $(id), cur = el.value; el.innerHTML = D.batches.map(b => `<option>${esc(b)}</option>`).join(''); el.value = D.batches.includes(cur) ? cur : D.batches[0]; }
+async function loadDays(keep) {
+  fillBatchSel('dyB');
+  const d = await api('admin_days', { batch: $('dyB').value }); if (!d.ok) return alert(d.message);
+  DY = d; if (!keep) { dySel = null; LB = null; }
+  renderDays(); renderDayDetail();
+}
+$('dyB').onchange = () => loadDays(); $('dyReload').onclick = () => loadDays(true);
+async function addDays(n) {
+  let dt = $('dyDate').value; if (!dt) return say('dyMsg', '날짜를 골라 주세요.', true);
+  const days = []; let x = new Date(dt + 'T00:00:00');
+  while (days.length < n) { if (n === 1 || (x.getDay() !== 0 && x.getDay() !== 6)) days.push({ date: `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`, title: n === 1 ? $('dyTitle').value : '', part_vote: $('dyPv').checked, system: $('dySys').checked }); x.setDate(x.getDate() + 1); }
+  const exists = new Set(DY.days.map(d => d.date)), add = days.filter(d => !exists.has(d.date));
+  if (!add.length) return say('dyMsg', '이미 등록된 날짜예요.', true);
+  const r = await api('admin_day_save', { batch: $('dyB').value, days: add });
+  say('dyMsg', r.ok ? `${add.length}일을 추가했어요. (${add.map(d => fmtD(d.date)).join(', ')})` : r.message, !r.ok);
+  if (r.ok) { $('dyTitle').value = ''; loadDays(true); }
+}
+$('dyAdd').onclick = () => addDays(1); $('dyAdd5').onclick = () => addDays(5);
+function renderDays() {
+  const tb = $('dyT'); tb.innerHTML = '';
+  if (!DY.days.length) tb.innerHTML = '<tr><td colspan="7" class="hint">아직 등록된 일정이 없어요. 위에서 날짜를 추가해 주세요.</td></tr>';
+  const n = members($('dyB').value).length;
+  DY.days.forEach(d => {
+    const vs = DY.votes.filter(v => v.day_id === d.id), ws = DY.wishes.filter(w => w.day_id === d.id), lu = DY.lineups.find(l => l.day_id === d.id);
+    const tr = document.createElement('tr'); if (dySel === d.id) tr.className = 'sel';
+    const sw = (k) => `<label class="sw"><input type="checkbox" data-k="${k}" ${d[k] ? 'checked' : ''}><span></span></label>`;
+    tr.innerHTML = `<td data-l="날짜" class="nw"><b>${fmtD(d.date)}</b>${d.date === DY.today ? ' <span class="chip">오늘</span>' : ''}${d.title ? `<div class="hint" style="margin:0">${esc(d.title)}</div>` : ''}</td>
+      <td data-l="파트 투표">${sw('part_vote')}</td><td data-l="시스템 훈련">${sw('system')}</td><td data-l="마감">${sw('locked')}</td>
+      <td data-l="투표 현황">${d.part_vote ? `<div class="vchips">${DPARTS.map(p => `<span>${DICON[p]} ${p} ${vs.filter(v => v.part === p).length}</span>`).join('')}</div><div class="hint" style="margin:2px 0 0">${vs.length}/${n}명 투표 · ${d.open ? '<b style="color:var(--teal)">투표 중</b>' : '마감'}</div>` : '<span class="hint">-</span>'}</td>
+      <td data-l="희망·배정">${d.system ? `${ws.length}명 응답 · ${lu ? (lu.published ? '<span class="chip ok">배포됨</span>' : '<span class="chip i">저장됨(미배포)</span>') : '<span class="chip no">배정 전</span>'}` : '<span class="hint">-</span>'}</td>
+      <td class="nw"><button class="btn n sm" data-a="open">${d.system ? '결과·배정' : '결과 보기'}</button> <button class="btn d sm" data-a="del">삭제</button></td>`;
+    tr.querySelectorAll('input[data-k]').forEach(inp => inp.onchange = async () => {
+      const row = { id: d.id, date: d.date, title: d.title, part_vote: d.part_vote, system: d.system, locked: d.locked }; row[inp.dataset.k] = inp.checked;
+      const r = await api('admin_day_save', { batch: $('dyB').value, days: [row] });
+      if (!r.ok) { alert(r.message); inp.checked = !inp.checked; return; }
+      loadDays(true);
+    });
+    tr.querySelector('[data-a=open]').onclick = () => { dySel = d.id; LB = null; renderDays(); renderDayDetail(); $('dyDetail').scrollIntoView({ behavior: 'smooth' }); };
+    tr.querySelector('[data-a=del]').onclick = async () => {
+      if (!confirm(`${fmtD(d.date)} 일정을 지울까요? 이 날의 투표·희망 포지션·배정도 함께 지워져요.`)) return;
+      const r = await api('admin_day_delete', { id: d.id }); if (!r.ok) return alert(r.message);
+      if (dySel === d.id) dySel = null; loadDays(true);
+    };
+    tb.append(tr);
+  });
+}
+$('dyXls').onclick = () => {
+  if (typeof XLSX === 'undefined' || !DY) return;
+  const days = DY.days.filter(d => d.part_vote), ms = members($('dyB').value);
+  const rows = [['이름', ...days.map(d => fmtD(d.date))]].concat(ms.map(m => [m.name, ...days.map(d => DY.votes.find(v => v.day_id === d.id && v.trainee_id === m.id)?.part || '')]));
+  rows.push([]); DPARTS.forEach(p => rows.push([p + ' 합계', ...days.map(d => DY.votes.filter(v => v.day_id === d.id && v.part === p).length)]));
+  const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '선택파트투표'); XLSX.writeFile(wb, `선택파트투표_${$('dyB').value}.xlsx`);
+};
+
+function renderDayDetail() {
+  const box = $('dyDetail'); box.innerHTML = '';
+  const d = DY && DY.days.find(x => x.id === dySel); if (!d) return;
+  const ms = members($('dyB').value), vs = DY.votes.filter(v => v.day_id === d.id);
+  if (d.part_vote) {
+    const c = document.createElement('div'); c.className = 'card';
+    const no = ms.filter(m => !vs.some(v => v.trainee_id === m.id));
+    c.innerHTML = `<h3>${fmtD(d.date)} 선택 파트 투표 결과 <span class="hint">(${vs.length}명 투표)</span></h3>
+      <div class="vres" style="margin-top:8px">${DPARTS.map(p => { const who = vs.filter(v => v.part === p).map(v => tName(v.trainee_id)).sort(ko); return `<div class="vc"><b>${DICON[p]} ${p} ${who.length}명</b><div class="nm">${who.map(esc).join(', ') || '<span class="hint">없음</span>'}</div></div>`; }).join('')}</div>
+      <p class="hint" style="margin:10px 0 0"><b>아직 안 한 사람 ${no.length}명</b> ${no.map(m => esc(m.name)).join(', ')}</p>`;
+    box.append(c);
+  }
+  if (d.system) renderBuilder(d, box);
+}
+
+/* 배정 만들기 */
+async function ensureSurvey() { if (SVY) return SVY; const r = await api('admin_survey'); SVY = r.ok ? r.rows : []; return SVY; }
+function wishOf(d, id) {
+  const w = DY.wishes.find(x => x.day_id === d.id && x.trainee_id === id);
+  if (w) return { w: w.positions || [], src: 'day' };
+  const s = (SVY || []).find(x => x.id === id)?.survey?.positions || [];
+  return { w: s.slice(0, 3), src: s.length ? 'survey' : '' };
+}
+async function renderBuilder(d, box) {
+  await ensureSurvey();
+  const b = $('dyB').value, ms = members(b), lu = DY.lineups.find(l => l.day_id === d.id);
+  if (!LB || LB.day !== d.id) {
+    const data = lu?.data || {};
+    LB = { day: d.id, parts: new Set((data.participants || ms.map(m => m.id)).map(Number)), teamN: data.teams?.length || LINEUP.defaultTeams(b, ms.length), teams: (data.teams || []).map(t => t.map(Number)), plans: data.plans || [], note: data.note || '', published: !!lu?.published };
+  }
+  const c = document.createElement('div'); c.className = 'card'; box.append(c);
+  const P = () => ms.filter(m => LB.parts.has(m.id));
+  const wished = ms.filter(m => DY.wishes.some(w => w.day_id === d.id && w.trainee_id === m.id)).length;
+  const sizes = LINEUP.sizesFor(P().length, LB.teamN);
+  c.innerHTML = `<h3>${fmtD(d.date)} 포지션 배정 ${LB.published ? '<span class="chip ok">배포됨</span>' : lu ? '<span class="chip i">저장됨(미배포)</span>' : ''}</h3>
+    <p class="hint">① 참여자 확인 → ② <b>팀 나누기</b>(희망 포지션이 고르게 퍼지도록) → ③ <b>A~C안 만들기</b>(희망 우선, 같은 자리를 원하는 사람이 겹치면 다음 안에서 자리를 양보) → ④ 저장·배포. 이 날 희망 포지션을 안 낸 사람은 <b>연습 희망 조사</b>의 포지션(*)을 대신 써요.</p>
+    <div class="row" style="justify-content:space-between"><b>① 참여자 ${P().length}명 <span class="hint">(이 날 희망 응답 ${wished}명)</span></b>
+      <div class="row"><button class="btn g sm" data-a="all">모두 선택</button><button class="btn g sm" data-a="none">모두 해제</button></div></div>
+    <div class="plist" style="margin-top:6px">${ms.map(m => { const w = wishOf(d, m.id); return `<label><input type="checkbox" value="${m.id}" ${LB.parts.has(m.id) ? 'checked' : ''}>${esc(m.name)} <small>${w.w.length ? esc(w.w.join('>')) + (w.src === 'survey' ? '*' : '') : '상관없음'}</small></label>`; }).join('')}</div>
+    <div class="row" style="margin-top:12px"><b>② 팀 수</b><input type="number" min="1" max="8" class="field" id="lbN" value="${LB.teamN}" style="width:80px"><span class="hint" style="margin:0">→ ${sizes.join('명, ')}명</span>
+      <button class="btn p" data-a="split"><i class="fa-solid fa-shuffle"></i> 팀 나누기</button></div>
+    <div id="lbTeams"></div>
+    <div id="lbPlans"></div>
+    <div class="row" style="margin-top:12px"><input id="lbNote" class="field" maxlength="100" placeholder="연수생에게 보여줄 메모 (선택) 예) 오전 A안, 연습게임 1세트 B안" style="flex:1;min-width:220px" value="${esc(LB.note)}"></div>
+    <div class="row" style="margin-top:10px"><button class="btn g" data-a="save">저장 (배포 안 함)</button><button class="btn n" data-a="pub"><i class="fa-solid fa-paper-plane"></i> 회원들에게 배포</button>${LB.published ? '<button class="btn d" data-a="unpub">배포 취소</button>' : ''}</div>
+    <div id="lbMsg" class="msg"></div>`;
+  c.querySelectorAll('.plist input').forEach(i => i.onchange = () => { i.checked ? LB.parts.add(+i.value) : LB.parts.delete(+i.value); renderDayDetail(); });
+  c.querySelector('[data-a=all]').onclick = () => { ms.forEach(m => LB.parts.add(m.id)); renderDayDetail(); };
+  c.querySelector('[data-a=none]').onclick = () => { LB.parts.clear(); renderDayDetail(); };
+  $('lbN').onchange = () => { LB.teamN = Math.max(1, Math.min(8, +$('lbN').value || 1)); renderDayDetail(); };
+  $('lbNote').oninput = () => LB.note = $('lbNote').value;
+  const players = () => P().map(m => ({ id: m.id, wishes: wishOf(d, m.id).w }));
+  c.querySelector('[data-a=split]').onclick = () => {
+    if (!P().length) return alert('참여자를 골라 주세요.');
+    if (LB.plans.length && !confirm('팀을 다시 나누면 지금 만든 A~C안이 지워져요. 계속할까요?')) return;
+    const r = LINEUP.splitTeams(players(), LINEUP.sizesFor(P().length, LB.teamN), { seed: Date.now() & 0xffffff });
+    LB.teams = r.teams.map(t => t.map(x => x.id)); LB.plans = []; pickT = null; renderDayDetail();
+  };
+  const save = async (pub) => {
+    if (!LB.teams.length || !LB.plans.length) return say('lbMsg', '팀 나누기와 A~C안 만들기를 먼저 해 주세요.', true);
+    const wishes = {}; LB.teams.flat().forEach(id => wishes[id] = wishOf(d, id).w);
+    const body = { day_id: d.id, data: { participants: [...LB.parts], teams: LB.teams, plans: LB.plans, note: LB.note, wishes } };
+    if (pub !== undefined) body.published = pub;
+    const r = await api('admin_lineup_save', body);
+    if (!r.ok) return say('lbMsg', r.message, true);
+    if (pub !== undefined) LB.published = pub;
+    await loadDays(true);
+    say('lbMsg', pub === true ? '배포했어요. 연수생 홈 화면과 [투표] 메뉴에 바로 보여요.' : pub === false ? '배포를 취소했어요. 연수생에게 더 이상 보이지 않아요.' : '저장했어요. (아직 연수생에게는 안 보여요)');
+  };
+  c.querySelector('[data-a=save]').onclick = () => save();
+  c.querySelector('[data-a=pub]').onclick = () => { if (confirm('이 배정을 연수생들에게 보여 줄까요?')) save(true); };
+  const up = c.querySelector('[data-a=unpub]'); if (up) up.onclick = () => save(false);
+  drawTeams(d); drawPlans(d);
+}
+function drawTeams(d) {
+  const box = $('lbTeams'); if (!box || !LB.teams.length) return;
+  box.innerHTML = `<p class="hint" style="margin:10px 0 0">이름 두 개를 차례로 누르면 <b>서로 팀을 바꿔요</b>. 바꾼 뒤 [A~C안 만들기]를 다시 눌러 주세요.</p>`;
+  const cols = document.createElement('div'); cols.className = 'tcols';
+  LB.teams.forEach((t, ti) => {
+    const first = {}; t.forEach(id => { const w = wishOf(d, id).w[0]; if (w) first[w] = (first[w] || 0) + 1; });
+    const col = document.createElement('div'); col.className = 'tcol';
+    col.innerHTML = `<h4><span>${ti + 1}팀</span><span class="hint" style="margin:0">${t.length}명</span></h4><div class="hint" style="margin:0 0 4px">1지망: ${Object.entries(first).map(([p, n]) => `${p} ${n}`).join(' · ') || '없음'}</div>`;
+    t.forEach((id, i) => {
+      const w = wishOf(d, id), b = document.createElement('button'); b.type = 'button'; b.className = 'tp' + (pickT && pickT[0] === ti && pickT[1] === i ? ' pick' : '');
+      b.innerHTML = `<span>${esc(tName(id))}</span><small>${w.w.length ? esc(w.w.join('>')) + (w.src === 'survey' ? '*' : '') : '상관없음'}</small>`;
+      b.onclick = () => {
+        if (!pickT) { pickT = [ti, i]; return drawTeams(d); }
+        const [a, j] = pickT; pickT = null;
+        if (a !== ti) { [LB.teams[a][j], LB.teams[ti][i]] = [LB.teams[ti][i], LB.teams[a][j]]; LB.plans = []; renderDayDetail(); } else drawTeams(d);
+      };
+      col.append(b);
+    });
+    cols.append(col);
+  });
+  box.append(cols);
+  const mk = document.createElement('div'); mk.className = 'row'; mk.style.marginTop = '12px';
+  mk.innerHTML = `<b>③</b><button class="btn p"><i class="fa-solid fa-wand-magic-sparkles"></i> ${LB.plans.length ? 'A~C안 다시 만들기' : 'A~C안 만들기'}</button><span class="hint" style="margin:0">누를 때마다 조금씩 다른 안이 나와요.</span>`;
+  mk.querySelector('button').onclick = () => {
+    const teams = LB.teams.map(t => t.map(id => ({ id, wishes: wishOf(d, id).w })));
+    LB.plans = LINEUP.makePlans(teams, 3, { seed: Date.now() & 0xffffff }); pickC = null; drawPlans(d);
+  };
+  box.append(mk);
+}
+function drawPlans(d) {
+  const box = $('lbPlans'); if (!box) return; box.innerHTML = '';
+  if (!LB.plans.length || !LB.teams.length) return;
+  const teams = LB.teams.map(t => t.map(id => ({ id, wishes: wishOf(d, id).w })));
+  const sum = LINEUP.summary(teams, LB.plans), wishers = sum.filter(x => x.wishes.length);
+  const dist = [0, 1, 2, 3].map(k => wishers.filter(x => x.hits === k).length);
+  box.innerHTML = `<div class="legend2"><span><i style="background:#13875F"></i>희망 자리에 선 사람</span><span>칸 두 개를 차례로 누르면 같은 안·같은 팀 안에서 자리를 바꿔요.</span></div>
+    <p class="hint" style="margin:6px 0 0">희망을 낸 ${wishers.length}명 중 A~C안에서 희망 자리에 선 횟수 — 3번 ${dist[3]}명 · 2번 ${dist[2]}명 · 1번 ${dist[1]}명 · <b style="color:${dist[0] ? '#B42318' : 'inherit'}">0번 ${dist[0]}명</b></p>`;
+  const wrap = document.createElement('div'); wrap.className = 'plans';
+  LB.plans.forEach((pl, k) => {
+    const el = document.createElement('div'); el.className = 'plan'; el.innerHTML = `<h4>${pl.label}안</h4>`;
+    const pt = document.createElement('div'); pt.className = 'pteams';
+    pl.teams.forEach((tm, ti) => {
+      const t = document.createElement('div'); t.innerHTML = `<div class="hint" style="margin:0 0 4px;font-weight:700">${ti + 1}팀</div>`;
+      const ct = document.createElement('div'); ct.className = 'amc';
+      POSL.forEach(p => {
+        const id = tm[p], b = document.createElement('button'); b.type = 'button';
+        const wish = id && wishOf(d, id).w.includes(p);
+        b.className = (id ? (wish ? 'wish' : '') : 'empty') + (pickC && pickC.join() === [k, ti, p].join() ? ' pick' : '');
+        b.innerHTML = `<small>${esc(p)}</small>${id ? esc(tName(id)) : '비움'}`;
+        b.onclick = () => {
+          if (!pickC) { pickC = [k, ti, p]; return drawPlans(d); }
+          const [k2, t2, p2] = pickC; pickC = null;
+          if (k2 === k && t2 === ti && p2 !== p) { const a = tm[p2]; tm[p2] = tm[p]; tm[p] = a; }
+          drawPlans(d);
+        };
+        ct.append(b);
+      });
+      t.append(ct);
+      if ((tm._bench || []).length) { const bb = document.createElement('div'); bb.className = 'hint'; bb.style.margin = '4px 0 0'; bb.textContent = '쉬어가기: ' + tm._bench.map(tName).join(', '); t.append(bb); }
+      pt.append(t);
+    });
+    el.append(pt); wrap.append(el);
+  });
+  box.append(wrap);
+}
+
+/* ---------------- 에프터서비스 ---------------- */
+let AC = [];
+async function loadAc() {
+  const d = await api('admin_aftercare'); if (!d.ok) return alert(d.message); AC = d.rows;
+  const el = $('acB'), cur = el.value; el.innerHTML = '<option value="">전체 기수</option>' + D.batches.map(b => `<option>${esc(b)}</option>`).join(''); el.value = cur;
+  renderAc();
+}
+$('acB').onchange = () => renderAc(); $('acReload').onclick = loadAc;
+function renderAc() {
+  const rows = AC.filter(r => r.active && inB(r, $('acB').value));
+  const yes = rows.filter(r => r.aftercare?.join_yes), noj = rows.filter(r => r.aftercare && !r.aftercare.join_yes), none = rows.filter(r => !r.aftercare);
+  $('acStats').innerHTML = [['🙋 신청', yes.length + '명'], ['이번엔 어려움', noj.length + '명'], ['미응답', none.length + '명'], ['전체', rows.length + '명']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('acParts').innerHTML = DPARTS.map(p => { const who = yes.filter(r => (r.aftercare.parts || []).includes(p)).map(r => r.name); return `<div class="vc"><b>${DICON[p]} ${p} ${who.length}명</b><div class="nm">${who.map(esc).join(', ') || '<span class="hint">없음</span>'}</div></div>`; }).join('');
+  const list = [...yes, ...noj].sort((a, b) => ko(a.name, b.name));
+  $('acT').innerHTML = list.map(r => `<tr><td data-l="이름"><b>${esc(r.name)}</b></td><td data-l="기수">${esc(bt(r))}</td><td data-l="참여">${r.aftercare.join_yes ? '<span class="chip ok">신청</span>' : '<span class="chip no">어려움</span>'}</td><td data-l="파트">${esc((r.aftercare.parts || []).join(', '))}</td><td data-l="하고 싶은 말" style="white-space:pre-wrap">${esc(r.aftercare.memo || '')}</td><td data-l="응답" class="nw">${new Date(r.aftercare.updated_at).toLocaleDateString('ko-KR')}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">아직 응답이 없어요. [기수별 기능]에서 에프터서비스 신청을 열어 주세요.</td></tr>';
+  $('acNoCnt').textContent = `(${none.length}명)`; $('acNo').innerHTML = none.map(r => `<span class="pchip">${esc(r.name)}</span>`).join('') || '<span class="hint">모두 응답했어요 🎉</span>';
+}
+$('acXls').onclick = () => {
+  if (typeof XLSX === 'undefined') return;
+  const rows = [['이름', '기수', '참여', '리시브', '수비', '공격', '세트', '하고 싶은 말', '응답일']].concat(AC.filter(r => r.active && inB(r, $('acB').value)).map(r => { const a = r.aftercare; return [r.name, r.batch, a ? (a.join_yes ? '신청' : '어려움') : '미응답', ...DPARTS.map(p => a?.parts?.includes(p) ? 'O' : ''), a?.memo || '', a ? new Date(a.updated_at).toLocaleString('ko-KR') : '']; }));
+  const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '에프터서비스'); XLSX.writeFile(wb, '에프터서비스_신청.xlsx');
 };
 
 token = pickToken();
