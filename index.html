@@ -1416,6 +1416,13 @@ function ballGroups() {
 }
 let ballPrev = {}, ballFetching = false;
 const md = dt => `${+dt.slice(5, 7)}/${+dt.slice(8)}`;
+const fmtN = n => n % 1 ? n.toFixed(1) : String(n);
+function cheer(full, sum, slots) {
+  if (!sum) return '배구일기를 쓰고 배구공을 모아 보세요! 🏐';
+  if (full >= slots) return '🎉 배구공을 모두 채웠어요! 정말 멋져요!';
+  if (sum % 1) return `배구공 <b>${fmtN(sum)}개</b> 모았어요! 반쪽짜리 공은 일기를 써서 꽉 채워 보세요 ✍️`;
+  return `배구공 <b>${fmtN(sum)}개</b> 모았어요! 오늘도 일기 쓰고 하나 더 채워 볼까요? 💪`;
+}
 function basketHtml(g, showTitle) {
   const t = todayKST(), dates = g.dates, slots = Math.max(5, dates.length), fills = dates.map(ballFill);
   const full = fills.filter(f => f === 1).length, sum = fills.reduce((a, b) => a + b, 0);
@@ -1425,7 +1432,7 @@ function basketHtml(g, showTitle) {
       const lab = dt ? `${md(dt)}(${'일월화수목금토'[new Date(dt + 'T00:00:00').getDay()]})` : '-';
       return `<div class="slot"><div class="ball${pop ? ' pop' : ''}" role="img" aria-label="${lab} ${f === 1 ? '한 개' : f ? '반 개' : '아직'}">${ballHtml(f, 44)}</div><small class="${dt === t ? 'td' : ''}">${dt === t ? '오늘' : lab}</small></div>`;
     }).join('')}</div>
-    <div class="bfoot"><span>${full >= 4 ? '🎉 4개를 모두 채웠어요!' : `한 개를 꽉 채운 날 <b>${full}일</b> · ${4 - full}개 더 채우면 기념품!`}</span><span class="gift${full >= 4 ? '' : ' off'}">🎁 4개 이상 기념품</span></div>`;
+    <div class="bfoot"><span>${cheer(full, sum, slots)}</span></div>`;
 }
 function drawBalls() {
   const on = features.diary && user && user.role !== 'instructor';

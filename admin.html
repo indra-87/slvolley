@@ -409,12 +409,12 @@ tr.hit td{background:#FFF7F4}
   <section class="wrap hidden" data-s="balls">
     <div class="row" style="justify-content:space-between;margin-bottom:12px">
       <div class="row"><select id="bB" class="field" style="width:auto"></select>
-        <label style="font-weight:700"><input type="checkbox" id="b4"> 4개 이상만 (기념품 대상)</label>
+        <label style="font-weight:700"><input type="checkbox" id="b4"> 꽉 찬 공 4개 이상만</label>
         <button class="btn g sm" id="bReload"><i class="fa-solid fa-rotate"></i> 새로고침</button></div>
       <button class="btn n" id="bXls"><i class="fa-solid fa-file-excel"></i> 엑셀로 저장</button>
     </div>
     <div class="card" style="background:var(--amber-l);border-color:#F7DFAE"><b>배구공 채우는 규칙</b>
-      <div class="hint" style="margin:4px 0 0;color:#7A4E00">연수일마다 배구일기에 <b>점수(공격·수비·세트) 3개를 모두</b> 매기면 반 개, <b>일기 글(10자 이상)</b>까지 쓰면 한 개. 연수일은 [일정·투표·배정]에 등록한 날짜 기준이에요. <b>꽉 찬 공 4개 이상</b>이면 기념품 대상이에요.</div></div>
+      <div class="hint" style="margin:4px 0 0;color:#7A4E00">연수일마다 배구일기에 <b>점수(공격·수비·세트) 3개를 모두</b> 매기면 반 개, <b>일기 글(10자 이상)</b>까지 쓰면 한 개. 연수일은 [일정·투표·배정]에 등록한 날짜 기준이에요. 연수생 화면에는 “배구일기를 쓰고 배구공을 모아 보세요!” 같은 응원 문구만 보여요.</div></div>
     <div class="stats" id="bStats"></div>
     <div class="card"><div class="scroll"><table class="cards"><thead id="bH"></thead><tbody id="bT"></tbody></table></div></div>
   </section>
@@ -1009,16 +1009,16 @@ function ballRows() {
 }
 function renderBalls() {
   const { dates, rows } = ballRows(), list = rows.filter(r => !$('b4').checked || r.full >= 4);
-  $('bStats').innerHTML = [['🎁 4개 이상', rows.filter(r => r.full >= 4).length + '명'], ['3개', rows.filter(r => r.full === 3).length + '명'], ['1~2개', rows.filter(r => r.full >= 1 && r.full <= 2).length + '명'], ['0개', rows.filter(r => !r.full).length + '명']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('bStats').innerHTML = [['🏐 4개 이상', rows.filter(r => r.full >= 4).length + '명'], ['3개', rows.filter(r => r.full === 3).length + '명'], ['1~2개', rows.filter(r => r.full >= 1 && r.full <= 2).length + '명'], ['0개', rows.filter(r => !r.full).length + '명']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
   $('bH').innerHTML = `<tr><th>이름</th>${dates.map(d => `<th>${fmtD(d)}</th>`).join('')}<th>꽉 찬 공</th><th>합계</th></tr>`;
   $('bT').innerHTML = !dates.length ? '<tr><td class="hint">이 기수에 등록된 연수일이 없어요. [일정·투표·배정]에서 날짜를 먼저 등록해 주세요.</td></tr>'
-    : list.map(r => `<tr${r.full >= 4 ? ' style="background:#FFFBEA"' : ''}><td data-l="이름"><b>${esc(r.t.name)}</b>${r.full >= 4 ? ' <span class="chip">🎁 기념품</span>' : ''}</td>${r.fills.map((f, i) => `<td data-l="${fmtD(dates[i])}" style="font-size:18px">${ballIcon(f)}</td>`).join('')}<td data-l="꽉 찬 공"><b>${r.full}개</b></td><td data-l="합계">${r.sum}개</td></tr>`).join('') || '<tr><td class="hint">해당하는 사람이 없어요.</td></tr>';
+    : list.map(r => `<tr${r.full >= 4 ? ' style="background:#FFFBEA"' : ''}><td data-l="이름"><b>${esc(r.t.name)}</b>${r.full >= 4 ? ' <span class="chip">🏐 4개 이상</span>' : ''}</td>${r.fills.map((f, i) => `<td data-l="${fmtD(dates[i])}" style="font-size:18px">${ballIcon(f)}</td>`).join('')}<td data-l="꽉 찬 공"><b>${r.full}개</b></td><td data-l="합계">${r.sum}개</td></tr>`).join('') || '<tr><td class="hint">해당하는 사람이 없어요.</td></tr>';
 }
 $('bB').onchange = renderBalls; $('b4').onchange = renderBalls; $('bReload').onclick = loadBalls;
 $('bXls').onclick = () => {
   if (typeof XLSX === 'undefined') return;
   const { dates, rows } = ballRows();
-  const aoa = [['이름', ...dates.map(fmtD), '꽉 찬 공', '합계', '기념품']].concat(rows.filter(r => !$('b4').checked || r.full >= 4).map(r => [r.t.name, ...r.fills, r.full, r.sum, r.full >= 4 ? 'O' : '']));
+  const aoa = [['이름', ...dates.map(fmtD), '꽉 찬 공', '합계']].concat(rows.filter(r => !$('b4').checked || r.full >= 4).map(r => [r.t.name, ...r.fills, r.full, r.sum]));
   const ws = XLSX.utils.aoa_to_sheet(aoa); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '배구공'); XLSX.writeFile(wb, `배구공_${$('bB').value}.xlsx`);
 };
 
