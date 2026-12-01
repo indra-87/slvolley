@@ -1407,30 +1407,39 @@ function ballFill(date) {
   const tx = (e.content || '').trim().length >= DIARY_MIN;
   return (sc ? .5 : 0) + (tx ? .5 : 0);
 }
-function ballDates() {
-  const ds = [...new Set((daily?.days || []).filter(d => user.role === 'instructor' || inBatch(user, d.batch)).map(d => d.date))].sort();
-  if (ds.length) return ds;
-  return [...new Set((typeof diary !== 'undefined' ? diary : []).map(e => e.date))].sort().slice(0, 5);
+// 기수별로 따로 모아요: 1기 주간 5개, 2기 주간 5개 (두 기수 모두 참여하는 분은 바구니 2개)
+function ballGroups() {
+  const mine = String(user.batch || '').split(',').map(x => x.trim()).filter(Boolean);
+  const gs = mine.map(b => ({ batch: b, dates: [...new Set((daily?.days || []).filter(d => d.batch === b).map(d => d.date))].sort() })).filter(g => g.dates.length);
+  if (gs.length) return gs;
+  return [{ batch: '', dates: [...new Set((typeof diary !== 'undefined' ? diary : []).map(e => e.date))].sort().slice(0, 5) }];
 }
 let ballPrev = {}, ballFetching = false;
+const md = dt => `${+dt.slice(5, 7)}/${+dt.slice(8)}`;
+function basketHtml(g, showTitle) {
+  const t = todayKST(), dates = g.dates, slots = Math.max(5, dates.length), fills = dates.map(ballFill);
+  const full = fills.filter(f => f === 1).length, sum = fills.reduce((a, b) => a + b, 0);
+  const title = showTitle && g.batch ? `<div class="bh" style="margin-top:14px"><b style="font-size:14.5px">${esc(g.batch)} <span class="muted" style="font-weight:500">${dates.length ? md(dates[0]) + '~' + md(dates[dates.length - 1]) : ''}</span></b><span class="muted">${sum % 1 ? sum.toFixed(1) : sum}개 / ${slots}개</span></div>` : '';
+  return title + `<div class="basket"${title ? ' style="margin-top:6px"' : ''}>${Array.from({ length: slots }, (_, i) => {
+      const dt = dates[i], f = dt ? fills[i] : 0, pop = dt && ballPrev[dt] !== undefined && ballPrev[dt] < f;
+      const lab = dt ? `${md(dt)}(${'일월화수목금토'[new Date(dt + 'T00:00:00').getDay()]})` : '-';
+      return `<div class="slot"><div class="ball${pop ? ' pop' : ''}" role="img" aria-label="${lab} ${f === 1 ? '한 개' : f ? '반 개' : '아직'}">${ballHtml(f, 44)}</div><small class="${dt === t ? 'td' : ''}">${dt === t ? '오늘' : lab}</small></div>`;
+    }).join('')}</div>
+    <div class="bfoot"><span>${full >= 4 ? '🎉 4개를 모두 채웠어요!' : `한 개를 꽉 채운 날 <b>${full}일</b> · ${4 - full}개 더 채우면 기념품!`}</span><span class="gift${full >= 4 ? '' : ' off'}">🎁 4개 이상 기념품</span></div>`;
+}
 function drawBalls() {
   const on = features.diary && user && user.role !== 'instructor';
   ['hBalls', 'dBalls'].forEach(id => $(id).classList.toggle('hidden', !on));
   if (!on) return;
   if (!daily && features.daily && !ballFetching) { ballFetching = true; fetchDaily().then(() => { ballFetching = false; drawBalls(); }); }
-  let dates = ballDates(); const slots = Math.max(5, dates.length);
-  const t = todayKST(), fills = dates.map(ballFill);
-  const full = fills.filter(f => f === 1).length, sum = fills.reduce((a, b) => a + b, 0);
-  const html = `<div class="bh"><b style="display:flex;align-items:center;gap:6px">${ballHtml(1, 22)} 배구공 모으기</b><span class="muted">${sum % 1 ? sum.toFixed(1) : sum}개 / ${slots}개</span></div>
-    <p class="muted" style="margin:2px 0 0">배구일기에 오늘 점수(공격·수비·세트)를 모두 매기면 <b>반 개</b>, 일기까지 쓰면 <b>한 개</b>를 채워요.</p>
-    <div class="basket">${Array.from({ length: slots }, (_, i) => {
-      const dt = dates[i], f = dt ? fills[i] : 0, pop = dt && ballPrev[dt] !== undefined && ballPrev[dt] < f;
-      const lab = dt ? `${+dt.slice(5, 7)}/${+dt.slice(8)}(${'일월화수목금토'[new Date(dt + 'T00:00:00').getDay()]})` : '-';
-      return `<div class="slot"><div class="ball${pop ? ' pop' : ''}" role="img" aria-label="${lab} ${f === 1 ? '한 개' : f ? '반 개' : '아직'}">${ballHtml(f, 44)}</div><small class="${dt === t ? 'td' : ''}">${dt === t ? '오늘' : lab}</small></div>`;
-    }).join('')}</div>
-    <div class="bfoot"><span>${full >= 4 ? '🎉 4개를 모두 채웠어요!' : `한 개를 꽉 채운 날 <b>${full}일</b> · ${4 - full}개 더 채우면 기념품!`}</span><span class="gift${full >= 4 ? '' : ' off'}">🎁 4개 이상 기념품</span></div>`;
-  ['hBalls', 'dBalls'].forEach(id => $(id).innerHTML = html);
-  dates.forEach((d, i) => ballPrev[d] = fills[i]);
+  const gs = ballGroups(), t = todayKST(), multi = gs.length > 1;
+  // 홈: 지금 진행 중이거나 다가오는 기수 하나만 (모두 끝났으면 마지막 기수)
+  const cur = gs.find(g => g.dates.length && g.dates[g.dates.length - 1] >= t) || gs[gs.length - 1];
+  const head = (g) => { const fl = g ? g.dates.map(ballFill) : [], sum = fl.reduce((a, b) => a + b, 0); return `<div class="bh"><b style="display:flex;align-items:center;gap:6px">${ballHtml(1, 22)} 배구공 모으기${multi && g ? ` <span class="muted" style="font-weight:600">· ${esc(g.batch)}</span>` : ''}</b><span class="muted">${g ? `${sum % 1 ? sum.toFixed(1) : sum}개 / ${Math.max(5, g.dates.length)}개` : ''}</span></div>
+    <p class="muted" style="margin:2px 0 0">배구일기에 그날 점수(공격·수비·세트)를 모두 매기면 <b>반 개</b>, 일기까지 쓰면 <b>한 개</b>를 채워요.${multi ? ' 기수마다 따로 모아요.' : ''}</p>`; };
+  $('hBalls').innerHTML = head(cur) + basketHtml(cur, false);
+  $('dBalls').innerHTML = multi ? head(null) + gs.map(g => basketHtml(g, true)).join('') : head(cur) + basketHtml(cur, false);
+  gs.forEach(g => g.dates.forEach(d => ballPrev[d] = ballFill(d)));
 }
 
 /* 연수 일정·투표 화면 */
