@@ -198,7 +198,7 @@ tr.hit td{background:#FFF7F4}
     <button data-t="people" class="on">👥 연수생·강사</button>
     <button data-t="features">🔓 기수별 기능</button>
     <button data-t="daily">🗳️ 일정·투표·배정</button>
-    <button data-t="survey">📋 희망 조사 결과</button>
+    <button data-t="survey">📋 사전 설문 결과</button>
     <button data-t="videos">🎬 영상 자료실</button>
     <button data-t="logs">👀 열람 기록</button>
     <button data-t="notice">📢 공지사항</button>
@@ -258,7 +258,7 @@ tr.hit td{background:#FFF7F4}
       </div>
       <div id="tMsg" class="msg" style="margin:-6px 0 8px"></div>
       <p class="hint" style="margin:-4px 0 10px">🗑 <b>삭제</b>하면 그 사람의 AI 분석 기록·일기·조사·후기까지 모두 지워져요. 기록만 남기고 싶을 경우 <b>[중지]</b>를 쓰시면 됩니다.</p>
-      <div class="scroll"><table class="cards"><thead><tr><th>이름</th><th>기수</th><th>코드</th><th>계정</th><th>AI 개인 설정</th><th>희망 조사</th><th></th></tr></thead><tbody id="pT"></tbody></table></div>
+      <div class="scroll"><table class="cards"><thead><tr><th>이름</th><th>기수</th><th>코드</th><th>계정</th><th>AI 개인 설정</th><th>사전 설문</th><th></th></tr></thead><tbody id="pT"></tbody></table></div>
     </div>
   </section>
 
@@ -548,7 +548,7 @@ function renderPeople() {
       <td data-l="코드"><span class="code">${esc(t.code)}</span></td>
       <td data-l="계정">${t.active ? '<span class="chip ok">사용</span>' : '<span class="chip no">중지</span>'}</td>
       <td data-l="AI" class="nw">${isI ? '-' : ov}</td>
-      <td data-l="희망 조사">${isI ? '-' : (surveyIds.has(t.id) ? '<span class="chip ok">제출</span>' : (S ? '<span class="chip no">미제출</span>' : '…'))}</td>
+      <td data-l="사전 설문">${isI ? '-' : (surveyIds.has(t.id) ? '<span class="chip ok">제출</span>' : (S ? '<span class="chip no">미제출</span>' : '…'))}</td>
       <td class="nw"><button class="btn g sm" data-a="e">수정</button> <button class="btn g sm" data-a="t">${t.active ? '중지' : '사용'}</button> <button class="btn d sm" data-a="d">삭제</button></td>`;
     tr.querySelector('[data-a=e]').onclick = () => editP(t);
     tr.querySelector('[data-a=t]').onclick = async () => { const d = await api('admin_trainee', { ...t, active: !t.active }); if (!d.ok) return alert(d.message); t.active = !t.active; renderPeople(); say('tMsg', `${t.name} 님을 ${t.active ? '다시 사용하게' : '중지'} 했어요.`); load(); };
@@ -565,7 +565,7 @@ async function deleteP(t) {
   if (k.library) lines.push(`· 영상 보관함 ${k.library}개`);
   if (k.shared) lines.push(`· 아직 확인 안 한 받은 영상 ${k.shared}개`);
   if (k.diary) lines.push(`· 배구일기 ${k.diary}편`);
-  if (k.survey) lines.push('· 연습 희망 조사 응답');
+  if (k.survey) lines.push('· 연수 사전 설문 응답');
   if (k.review) lines.push('· 연수 후기');
   const msg = `${t.name} 님을 삭제할까요?\n\n` +
     (lines.length ? `아래 기록도 함께 지워지고 되돌릴 수 없어요.\n${lines.join('\n')}\n\n` : '남아 있는 기록은 없어요.\n\n') +
@@ -670,7 +670,7 @@ $('bulkGo').onclick = async () => {
 
 /* ---------------- 기수별 기능 ---------------- */
 const FEAT = [
-  ['survey', 'fa-clipboard-list', '연습 희망 조사', 'var(--coral-d)'],
+  ['survey', 'fa-clipboard-list', '연수 사전 설문', 'var(--coral-d)'],
   ['ai', 'fa-wand-magic-sparkles', 'AI 동작 분석', 'var(--info)'],
   ['diary', 'fa-book', '배구일기', '#2B6CB0'],
   ['videos', 'fa-circle-play', '영상 자료실', 'var(--teal)'],
@@ -1118,7 +1118,7 @@ async function renderBuilder(d, box) {
   const wished = ms.filter(m => wishOf(d, m.id).src === 'pref').length;
   const sizes = LINEUP.sizesFor(P().length, LB.teamN);
   c.innerHTML = `<h3>${fmtD(d.date)} 포지션 배정 ${LB.published ? '<span class="chip ok">배포됨</span>' : lu ? '<span class="chip i">저장됨(미배포)</span>' : ''}</h3>
-    <p class="hint">① 참여자 확인 → ② <b>팀 나누기</b>(희망 포지션이 고르게 퍼지도록) → ③ <b>A~C안 만들기</b>(희망 순위 우선, 같은 자리를 원하는 사람이 겹치면 다음 안에서 자리를 양보) → ④ 저장·배포. 희망 포지션은 연수생이 미리 저장해 둔 순서를 <b>지금 시점</b>으로 가져와요(편성 전에 바꿨다면 다시 [팀 나누기]). 저장 안 한 사람은 <b>연습 희망 조사</b>의 포지션(*)을 대신 써요.</p>
+    <p class="hint">① 참여자 확인 → ② <b>팀 나누기</b>(희망 포지션이 고르게 퍼지도록) → ③ <b>A~C안 만들기</b>(희망 순위 우선, 같은 자리를 원하는 사람이 겹치면 다음 안에서 자리를 양보) → ④ 저장·배포. 희망 포지션은 연수생이 미리 저장해 둔 순서를 <b>지금 시점</b>으로 가져와요(편성 전에 바꿨다면 다시 [팀 나누기]). 저장 안 한 사람은 <b>연수 사전 설문</b>의 포지션(*)을 대신 써요.</p>
     <div class="row" style="justify-content:space-between"><b>① 참여자 ${P().length}명 <span class="hint">(희망 포지션 저장 ${wished}명)</span></b>
       <div class="row"><button class="btn g sm" data-a="all">모두 선택</button><button class="btn g sm" data-a="none">모두 해제</button></div></div>
     <div class="plist" style="margin-top:6px">${ms.map(m => { const w = wishOf(d, m.id); return `<label><input type="checkbox" value="${m.id}" ${LB.parts.has(m.id) ? 'checked' : ''}>${esc(m.name)} <small>${w.w.length ? esc(w.w.join('>')) + (w.src === 'survey' ? '*' : '') : '상관없음'}</small></label>`; }).join('')}</div>
