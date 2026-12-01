@@ -7,6 +7,12 @@
 <title>관리자 · 슬기로운 배구생활</title>
 <meta name="theme-color" content="#0B2A5E">
 <link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=2">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="슬기로운배구">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -197,6 +203,7 @@ tr.hit td{background:#FFF7F4}
     <button data-t="logs">👀 열람 기록</button>
     <button data-t="notice">📢 공지사항</button>
     <button data-t="diary">📓 배구일기</button>
+    <button data-t="balls">🏐 배구공</button>
     <button data-t="reviews">💬 연수 후기</button>
     <button data-t="aftercare">🤝 에프터서비스</button>
   </div></nav>
@@ -398,6 +405,20 @@ tr.hit td{background:#FFF7F4}
     <div id="dyDetail"></div>
   </section>
 
+  <!-- 배구공 -->
+  <section class="wrap hidden" data-s="balls">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div class="row"><select id="bB" class="field" style="width:auto"></select>
+        <label style="font-weight:700"><input type="checkbox" id="b4"> 4개 이상만 (기념품 대상)</label>
+        <button class="btn g sm" id="bReload"><i class="fa-solid fa-rotate"></i> 새로고침</button></div>
+      <button class="btn n" id="bXls"><i class="fa-solid fa-file-excel"></i> 엑셀로 저장</button>
+    </div>
+    <div class="card" style="background:var(--amber-l);border-color:#F7DFAE"><b>배구공 채우는 규칙</b>
+      <div class="hint" style="margin:4px 0 0;color:#7A4E00">연수일마다 배구일기에 <b>점수(공격·수비·세트) 3개를 모두</b> 매기면 반 개, <b>일기 글(10자 이상)</b>까지 쓰면 한 개. 연수일은 [일정·투표·배정]에 등록한 날짜 기준이에요. <b>꽉 찬 공 4개 이상</b>이면 기념품 대상이에요.</div></div>
+    <div class="stats" id="bStats"></div>
+    <div class="card"><div class="scroll"><table class="cards"><thead id="bH"></thead><tbody id="bT"></tbody></table></div></div>
+  </section>
+
   <!-- 에프터서비스 -->
   <section class="wrap hidden" data-s="aftercare">
     <div class="row" style="justify-content:space-between;margin-bottom:12px">
@@ -498,6 +519,7 @@ function showTab(t) {
   if (t === 'reviews') loadReviews();
   if (t === 'daily') loadDays();
   if (t === 'aftercare') loadAc();
+  if (t === 'balls') loadBalls();
   window.scrollTo(0, 0);
 }
 
@@ -965,6 +987,41 @@ $('rXls').onclick = () => {
 /* ---------------- 일정·투표·배정 ---------------- */
 const DPARTS = ['리시브', '수비', '공격', '세트'], DICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세트': '🙌' };
 const POSL = LINEUP.POS;
+/* ---------------- 배구공 ---------------- */
+let BE = [], BD = {};
+const ballFill = e => !e ? 0 : ((e.attack != null && e.defense != null && e.setting != null) ? .5 : 0) + ((e.content || '').trim().length >= 10 ? .5 : 0);
+const BALL_SVG = (on, sz) => `<svg width="${sz}" height="${sz}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" fill="${on ? '#F8BE34' : '#E6EAF1'}" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5"/><g fill="none" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5" stroke-linecap="round"><path d="M50 50C50 30 62 15 82 12"/><path d="M38 7C30 27 35 44 50 50"/><path d="M50 50C32 60 22 76 25 92"/><path d="M7 60C22 50 38 47 50 50"/><path d="M50 50C70 60 86 58 95 45"/><path d="M78 89C74 70 64 57 50 50"/></g></svg>`;
+const ballHtml = (f, sz) => `<span class="bwrap" style="position:relative;display:inline-block;width:${sz}px;height:${sz}px;vertical-align:middle">${BALL_SVG(false, sz)}<span style="position:absolute;left:0;top:0;bottom:0;width:${f * 100}%;overflow:hidden">${BALL_SVG(true, sz)}</span></span>`;
+const ballIcon = f => ballHtml(f, 24) + (f === .5 ? ' <small class="hint">반</small>' : '');
+async function loadBalls() {
+  const el = $('bB'), cur = el.value; el.innerHTML = D.batches.map(b => `<option>${esc(b)}</option>`).join(''); el.value = D.batches.includes(cur) ? cur : D.batches[0];
+  const [d, ...days] = await Promise.all([api('admin_diary'), ...D.batches.map(b => api('admin_days', { batch: b }))]);
+  if (!d.ok) return alert(d.message);
+  BE = d.entries; BD = {}; D.batches.forEach((b, i) => BD[b] = days[i].ok ? [...new Set(days[i].days.map(x => x.date))].sort() : []);
+  renderBalls();
+}
+function ballRows() {
+  const b = $('bB').value, dates = BD[b] || [];
+  return { dates, rows: D.trainees.filter(t => t.batch !== INST && t.active && inB(t, b)).map(t => {
+    const fills = dates.map(dt => ballFill(BE.find(e => e.trainee_id === t.id && e.date === dt)));
+    return { t, fills, full: fills.filter(f => f === 1).length, sum: fills.reduce((a, c) => a + c, 0) };
+  }).sort((a, c) => c.full - a.full || c.sum - a.sum || ko(a.t.name, c.t.name)) };
+}
+function renderBalls() {
+  const { dates, rows } = ballRows(), list = rows.filter(r => !$('b4').checked || r.full >= 4);
+  $('bStats').innerHTML = [['🎁 4개 이상', rows.filter(r => r.full >= 4).length + '명'], ['3개', rows.filter(r => r.full === 3).length + '명'], ['1~2개', rows.filter(r => r.full >= 1 && r.full <= 2).length + '명'], ['0개', rows.filter(r => !r.full).length + '명']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('bH').innerHTML = `<tr><th>이름</th>${dates.map(d => `<th>${fmtD(d)}</th>`).join('')}<th>꽉 찬 공</th><th>합계</th></tr>`;
+  $('bT').innerHTML = !dates.length ? '<tr><td class="hint">이 기수에 등록된 연수일이 없어요. [일정·투표·배정]에서 날짜를 먼저 등록해 주세요.</td></tr>'
+    : list.map(r => `<tr${r.full >= 4 ? ' style="background:#FFFBEA"' : ''}><td data-l="이름"><b>${esc(r.t.name)}</b>${r.full >= 4 ? ' <span class="chip">🎁 기념품</span>' : ''}</td>${r.fills.map((f, i) => `<td data-l="${fmtD(dates[i])}" style="font-size:18px">${ballIcon(f)}</td>`).join('')}<td data-l="꽉 찬 공"><b>${r.full}개</b></td><td data-l="합계">${r.sum}개</td></tr>`).join('') || '<tr><td class="hint">해당하는 사람이 없어요.</td></tr>';
+}
+$('bB').onchange = renderBalls; $('b4').onchange = renderBalls; $('bReload').onclick = loadBalls;
+$('bXls').onclick = () => {
+  if (typeof XLSX === 'undefined') return;
+  const { dates, rows } = ballRows();
+  const aoa = [['이름', ...dates.map(fmtD), '꽉 찬 공', '합계', '기념품']].concat(rows.filter(r => !$('b4').checked || r.full >= 4).map(r => [r.t.name, ...r.fills, r.full, r.sum, r.full >= 4 ? 'O' : '']));
+  const ws = XLSX.utils.aoa_to_sheet(aoa); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '배구공'); XLSX.writeFile(wb, `배구공_${$('bB').value}.xlsx`);
+};
+
 const fmtD = d => { const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 1}/${x.getDate()}(${'일월화수목금토'[x.getDay()]})`; };
 let DY = null, dySel = null, SVY = null, LB = null, pickT = null, pickC = null;
 const tName = id => (D.trainees.find(t => t.id === Number(id)) || {}).name || '(삭제됨)';
@@ -999,7 +1056,7 @@ function renderDays() {
     tr.innerHTML = `<td data-l="날짜" class="nw"><b>${fmtD(d.date)}</b>${d.date === DY.today ? ' <span class="chip">오늘</span>' : ''}${d.title ? `<div class="hint" style="margin:0">${esc(d.title)}</div>` : ''}</td>
       <td data-l="파트 투표">${sw('part_vote')}</td><td data-l="시스템 훈련">${sw('system')}</td><td data-l="마감">${sw('locked')}</td>
       <td data-l="투표 현황">${d.part_vote ? `<div class="vchips">${DPARTS.map(p => `<span>${DICON[p]} ${p} ${vs.filter(v => v.part === p).length}</span>`).join('')}</div><div class="hint" style="margin:2px 0 0">${vs.length}/${n}명 투표 · ${d.open ? '<b style="color:var(--teal)">투표 중</b>' : '마감'}</div>` : '<span class="hint">-</span>'}</td>
-      <td data-l="희망·배정">${d.system ? `${ws.length}명 응답 · ${lu ? (lu.published ? '<span class="chip ok">배포됨</span>' : '<span class="chip i">저장됨(미배포)</span>') : '<span class="chip no">배정 전</span>'}` : '<span class="hint">-</span>'}</td>
+      <td data-l="희망·배정">${d.system ? `${lu ? (lu.published ? '<span class="chip ok">배포됨</span>' : '<span class="chip i">저장됨(미배포)</span>') : '<span class="chip no">배정 전</span>'}` : '<span class="hint">-</span>'}</td>
       <td class="nw"><button class="btn n sm" data-a="open">${d.system ? '결과·배정' : '결과 보기'}</button> <button class="btn d sm" data-a="del">삭제</button></td>`;
     tr.querySelectorAll('input[data-k]').forEach(inp => inp.onchange = async () => {
       const row = { id: d.id, date: d.date, title: d.title, part_vote: d.part_vote, system: d.system, locked: d.locked }; row[inp.dataset.k] = inp.checked;
@@ -1042,10 +1099,12 @@ function renderDayDetail() {
 /* 배정 만들기 */
 async function ensureSurvey() { if (SVY) return SVY; const r = await api('admin_survey'); SVY = r.ok ? r.rows : []; return SVY; }
 function wishOf(d, id) {
+  const pf = (DY.prefs || []).find(x => x.trainee_id === id);
+  if (pf && pf.positions?.length) return { w: pf.positions, src: 'pref' };
   const w = DY.wishes.find(x => x.day_id === d.id && x.trainee_id === id);
-  if (w) return { w: w.positions || [], src: 'day' };
+  if (w && w.positions?.length) return { w: w.positions, src: 'day' };
   const s = (SVY || []).find(x => x.id === id)?.survey?.positions || [];
-  return { w: s.slice(0, 3), src: s.length ? 'survey' : '' };
+  return { w: s.slice(), src: s.length ? 'survey' : '' };
 }
 async function renderBuilder(d, box) {
   await ensureSurvey();
@@ -1056,11 +1115,11 @@ async function renderBuilder(d, box) {
   }
   const c = document.createElement('div'); c.className = 'card'; box.append(c);
   const P = () => ms.filter(m => LB.parts.has(m.id));
-  const wished = ms.filter(m => DY.wishes.some(w => w.day_id === d.id && w.trainee_id === m.id)).length;
+  const wished = ms.filter(m => wishOf(d, m.id).src === 'pref').length;
   const sizes = LINEUP.sizesFor(P().length, LB.teamN);
   c.innerHTML = `<h3>${fmtD(d.date)} 포지션 배정 ${LB.published ? '<span class="chip ok">배포됨</span>' : lu ? '<span class="chip i">저장됨(미배포)</span>' : ''}</h3>
-    <p class="hint">① 참여자 확인 → ② <b>팀 나누기</b>(희망 포지션이 고르게 퍼지도록) → ③ <b>A~C안 만들기</b>(희망 우선, 같은 자리를 원하는 사람이 겹치면 다음 안에서 자리를 양보) → ④ 저장·배포. 이 날 희망 포지션을 안 낸 사람은 <b>연습 희망 조사</b>의 포지션(*)을 대신 써요.</p>
-    <div class="row" style="justify-content:space-between"><b>① 참여자 ${P().length}명 <span class="hint">(이 날 희망 응답 ${wished}명)</span></b>
+    <p class="hint">① 참여자 확인 → ② <b>팀 나누기</b>(희망 포지션이 고르게 퍼지도록) → ③ <b>A~C안 만들기</b>(희망 순위 우선, 같은 자리를 원하는 사람이 겹치면 다음 안에서 자리를 양보) → ④ 저장·배포. 희망 포지션은 연수생이 미리 저장해 둔 순서를 <b>지금 시점</b>으로 가져와요(편성 전에 바꿨다면 다시 [팀 나누기]). 저장 안 한 사람은 <b>연습 희망 조사</b>의 포지션(*)을 대신 써요.</p>
+    <div class="row" style="justify-content:space-between"><b>① 참여자 ${P().length}명 <span class="hint">(희망 포지션 저장 ${wished}명)</span></b>
       <div class="row"><button class="btn g sm" data-a="all">모두 선택</button><button class="btn g sm" data-a="none">모두 해제</button></div></div>
     <div class="plist" style="margin-top:6px">${ms.map(m => { const w = wishOf(d, m.id); return `<label><input type="checkbox" value="${m.id}" ${LB.parts.has(m.id) ? 'checked' : ''}>${esc(m.name)} <small>${w.w.length ? esc(w.w.join('>')) + (w.src === 'survey' ? '*' : '') : '상관없음'}</small></label>`; }).join('')}</div>
     <div class="row" style="margin-top:12px"><b>② 팀 수</b><input type="number" min="1" max="8" class="field" id="lbN" value="${LB.teamN}" style="width:80px"><span class="hint" style="margin:0">→ ${sizes.join('명, ')}명</span>

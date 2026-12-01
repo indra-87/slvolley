@@ -7,7 +7,12 @@
 <meta name="theme-color" content="#0B2A5E">
 <title>슬기로운 배구생활</title>
 <link rel="icon" type="image/png" href="assets/logo.png">
-<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png?v=2">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="슬기로운배구">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -80,6 +85,7 @@ header .me .av{width:28px;height:28px;border-radius:50%;background:var(--yellow)
 
 /* 홈 */
 .home{display:grid;gap:16px}
+.hcol{display:contents}
 .hello{background:var(--navy);color:#fff;border-radius:22px;padding:22px 20px;position:relative;overflow:hidden;display:flex;align-items:center;gap:14px}
 .hello .hx{flex:1;min-width:0}
 .hello .b{display:inline-block;background:var(--yellow);color:var(--navy);font-size:12px;font-weight:800;border-radius:999px;padding:3px 10px}
@@ -290,6 +296,51 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
 .ac-opt button{border:2px solid var(--line);background:#fff;border-radius:14px;padding:14px 6px;font-weight:700;color:var(--navy);font-size:15px}
 .ac-opt button[aria-pressed=true]{border-color:var(--navy);background:var(--yellow-l)}
 
+/* 홈 투표 카드 (공지 아래) */
+.hv{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 6px 20px rgba(11,42,94,.10)}
+.hv .hd{background:var(--navy);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.hv .hd b{display:flex;align-items:center;gap:8px;font-size:15px}
+.hv .hd button{border:0;background:none;color:var(--yellow);font-size:13px;font-weight:700;padding:4px 0}
+.hv .bd{padding:12px 16px 16px}
+.hv .dchips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:12px}
+.hv .dchips button{flex:none;border:1.5px solid #D5DBE8;background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;color:var(--navy)}
+.hv .dchips button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.hv .dchips button .dot{width:7px;height:7px;margin:0 0 1px 5px;background:#E0483E}
+.hcnt{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.hcnt div{text-align:center;padding:10px 2px 8px;border-left:1px solid var(--line)}
+.hcnt div:first-child{border-left:0}
+.hcnt b{display:block;font-family:'Jua',sans-serif;font-size:26px;line-height:1.1}
+.hcnt span{font-size:12px;color:var(--dim);font-weight:600}
+.hmsg{font-size:13.5px;margin:10px 2px;color:var(--body)}
+.hmsg b{color:var(--navy)}
+.hbtns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.hbtns button{border:1.5px solid #CBD3E1;background:#fff;border-radius:14px;padding:12px 4px;font-weight:800;font-size:15px;color:var(--navy);display:flex;flex-direction:column;align-items:center;gap:2px}
+.hbtns button .em{font-size:20px;line-height:1.1}
+.hbtns button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.hbtns button:disabled{opacity:.55;cursor:default}
+.hnames{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#FBFCFE}
+.hnames .col>b{display:block;font-size:13.5px;margin-bottom:6px}
+.hnames .chipsw{display:flex;flex-wrap:wrap;gap:5px}
+.nchip{font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 10px;border:1px solid transparent;white-space:nowrap}
+.nchip.me{outline:2px solid var(--navy);outline-offset:1px}
+.hnames .none{font-size:12.5px;color:var(--dim)}
+.hnames .wide{grid-column:1/-1}
+@media (min-width:768px){.hnames{grid-template-columns:repeat(4,1fr)}}
+
+/* 배구공 모으기 */
+.balls .bh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.balls .bh b{font-size:16px}
+.basket{display:flex;gap:6px;justify-content:space-between;margin-top:12px;background:linear-gradient(180deg,#FFF8E1,#FFEFC2);border:2px solid #F3DC9E;border-radius:16px;padding:12px 10px 8px}
+.slot{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.ball{width:44px;height:44px}
+.ball.pop{animation:pop .5s ease}
+@keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+.slot small{font-size:11px;color:var(--dim);font-weight:700;white-space:nowrap}
+.slot small.td{color:var(--navy)}
+.bfoot{margin-top:10px;font-size:13px;color:var(--body);display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.bfoot .gift{background:var(--yellow);color:var(--navy);font-weight:800;border-radius:999px;padding:3px 10px;font-size:12px}
+.bfoot .gift.off{background:#EEF1F6;color:var(--dim)}
+
 /* 시트, 토스트 */
 .sheet-bg{position:fixed;inset:0;background:rgba(11,30,70,.55);z-index:100;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;border-radius:24px 24px 0 0;width:100%;max-width:520px;padding:22px 20px calc(22px + env(safe-area-inset-bottom));max-height:86vh;overflow-y:auto}
@@ -318,7 +369,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
   .toast{bottom:calc(28px + env(safe-area-inset-bottom))}
   header .in{max-width:860px;padding:0 24px}
   .home{grid-template-columns:1fr 1fr;align-items:start}
-  .home>.hello,.home>.notice,.home>.ncard-home,.home>.vote{grid-column:1/-1}
+  .home>.hello,.home>.notice,.hcol>.ncard-home,.hcol>.hv{grid-column:1/-1}
   .lteams{grid-template-columns:1fr 1fr}
   .wide #vlist{grid-template-columns:repeat(2,1fr)}
   .wide .filters{grid-template-columns:2fr 1fr 1fr}.wide .filters .q{grid-column:auto}
@@ -344,10 +395,10 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
   .wrap{max-width:1040px;padding:32px 40px 56px}
   .wrap.narrow{max-width:760px}
   .home{grid-template-columns:repeat(3,1fr)}
-  .home>.ncard-home{grid-column:1/3;grid-row:span 2}
+  .home>.hcol{display:grid;gap:16px;align-content:start}
+  .home>.hl{grid-column:1/3}
+  .home>.hr{grid-column:3}
   .lteams.n3,.lteams.n4{grid-template-columns:repeat(2,1fr)}
-  .home>.todo{grid-column:3}
-  .home>.hchart{grid-column:3}
   .hello{padding:30px 34px}.hello h2{font-size:32px}.hello img{width:104px;height:104px}
   .wrap.wide{max-width:1180px}
   .wide #vlist{grid-template-columns:repeat(3,1fr)}
@@ -358,6 +409,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
 .diary-grid{display:flex;flex-direction:column;gap:14px}
 .diary-grid .side{display:contents}
 .diary-grid .chart-card{order:-1}
+.diary-grid .balls{order:-2}
 @media (min-width:1200px){.diary-grid{display:grid}.diary-grid .side{display:grid}.diary-grid .chart-card{order:0}}
 </style>
 </head>
@@ -420,12 +472,16 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
         </div>
         <img src="assets/logo.png" alt="">
       </div>
-      <section class="vote hidden" id="hVote" aria-live="polite"></section>
       <div class="notice hidden" id="notice"><i class="fa-solid fa-bullhorn" style="margin-top:3px"></i><span id="noticeText"></span></div>
+      <div class="hcol hl">
       <section class="ncard-home" aria-labelledby="hnT">
         <div class="hd"><b id="hnT"><i class="fa-solid fa-bullhorn"></i>공지사항</b><button type="button" id="hnAll">전체 보기 <i class="fa-solid fa-chevron-right"></i></button></div>
         <div class="bd" id="hnList"><div class="none">아직 올라온 글이 없어요.</div></div>
       </section>
+      <section class="hv hidden" id="hVote" aria-labelledby="hvT"></section>
+      </div>
+      <div class="hcol hr">
+      <section class="card balls hidden" id="hBalls"></section>
       <section class="todo">
         <div class="sec-t"><b>오늘 할 일</b></div>
         <div class="tiles" id="tiles"></div>
@@ -435,6 +491,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
         <div class="legend" id="hchLegend"></div>
         <div class="chart" id="hchart"></div>
       </section>
+      </div>
     </div>
   </main>
 
@@ -527,6 +584,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
     </div>
 
     <div class="side">
+      <div class="card balls hidden" id="dBalls"></div>
       <div class="card chart-card">
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:16px">나의 점수 변화</b><span class="muted" id="chSum"></span></div>
         <div class="legend" id="chLegend"></div>
@@ -1205,7 +1263,7 @@ $('acSave').onclick = async () => {
 };
 
 /* ---------- 연수 일정 · 선택 파트 투표 · 희망 포지션 · 배정 ---------- */
-let daily = null, dailyAt = 0, openNames = {}, wishEdit = {}, planTab = {};
+let daily = null, dailyAt = 0, openNames = {}, planTab = {};
 const LPOS = window.LINEUP ? LINEUP.POS : ['레프트', '세터', '라이트', '센터(속공)', '앞차', '백차', '레프트백', '센터백', '라이트백'];
 async function fetchDaily(force) {
   if (!features.daily) return null;
@@ -1267,7 +1325,7 @@ async function castVote(day, part) {
   }
   toast(part ? `${fmtD(day.date)} · ${part}에 투표했어요` : '투표를 취소했어요');
 }
-function redrawDaily() { if (shownView === 'daily') drawDaily(); if (shownView === 'home') drawHomeVote(); renderTiles(); }
+function redrawDaily() { if (shownView === 'daily') drawDaily(); drawHomeVote(); renderTiles(); }
 
 // 내 배정 찾기
 function myLineup(day) {
@@ -1277,37 +1335,102 @@ function myLineup(day) {
   return { l, ti, seq, labels: (l.data?.plans || []).map(p => p.label) };
 }
 
-/* 홈 상단 카드 */
+/* 홈 투표 카드 (공지사항 아래) */
+const PCOL = { '리시브': ['#0F7A55', '#D7F2E3'], '수비': ['#1F4FA8', '#E3ECFB'], '공격': ['#B3261E', '#FDE4E1'], '세트': ['#5B45C6', '#EFEBFC'], '미정': ['#7A5C00', '#FFF1CC'] };
+let hvDay = null;
+const inBatch = (t, b) => String(t.batch || '').split(',').map(x => x.trim()).includes(b);
+const myPref = () => daily?.pref?.positions || [];
 async function loadHomeVote() {
   if (!features.daily) { $('hVote').classList.add('hidden'); return; }
-  await fetchDaily(); drawHomeVote(); renderTiles();
+  await fetchDaily(); drawHomeVote(); renderTiles(); drawBalls();
 }
 function drawHomeVote() {
   const box = $('hVote');
   if (!daily || !features.daily) return box.classList.add('hidden');
-  const t = daily.today;
-  const vday = openVoteDays()[0] || daily.days.filter(d => d.part_vote && d.date >= t)[0];
+  const t = daily.today, open = openVoteDays();
+  const cand = open.length ? open : daily.days.filter(d => d.part_vote).slice(-1);
+  if (!cand.length && !daily.days.some(d => d.system && d.date >= t)) return box.classList.add('hidden');
+  box.classList.remove('hidden');
+  let day = cand.find(d => d.id === hvDay) || cand[0];
+  box.innerHTML = `<div class="hd"><b id="hvT"><i class="fa-solid fa-check-to-slot"></i>선택 파트 투표</b><button type="button">전체 일정 <i class="fa-solid fa-chevron-right"></i></button></div><div class="bd"></div>`;
+  box.querySelector('.hd button').onclick = () => go('daily');
+  const bd = box.querySelector('.bd');
+  if (day) {
+    hvDay = day.id;
+    if (cand.length > 1) {
+      const ch = document.createElement('div'); ch.className = 'dchips';
+      cand.forEach(d => { const b = document.createElement('button'); b.type = 'button'; b.className = d.id === day.id ? 'on' : ''; b.innerHTML = `${esc(fmtD(d.date))} · ${relDay(d.date)}${d.open && !myVote(d.id) ? '<span class="dot" title="아직 안 고름"></span>' : ''}`; b.onclick = () => { hvDay = d.id; drawHomeVote(); }; ch.append(b); });
+      bd.append(ch);
+    } else { const h = document.createElement('p'); h.className = 'hmsg'; h.style.marginTop = '0'; h.innerHTML = `<b>${esc(fmtD(day.date))}</b> · ${relDay(day.date)}${day.open ? '' : ' (마감)'}`; bd.append(h); }
+    const votes = daily.votes.filter(v => v.day_id === day.id), mine = myVote(day.id);
+    const roster = (daily.roster || []).filter(r => inBatch(r, day.batch));
+    const undecided = roster.filter(r => !votes.some(v => v.trainee_id === r.id));
+    const cnt = document.createElement('div'); cnt.className = 'hcnt';
+    cnt.innerHTML = DPARTS.map(p => `<div><b style="color:${PCOL[p][0]}">${votes.filter(v => v.part === p).length}</b><span>${p}</span></div>`).join('') + `<div><b style="color:#8A93A3">${undecided.length}</b><span>미정</span></div>`;
+    bd.append(cnt);
+    const msg = document.createElement('p'); msg.className = 'hmsg';
+    msg.innerHTML = !day.open ? '투표가 마감되었어요.' : mine ? `<b>${mine}</b>을(를) 골랐어요 · 다른 파트를 누르면 바뀌어요` : '연습하고 싶은 파트를 골라 주세요';
+    bd.append(msg);
+    const btns = document.createElement('div'); btns.className = 'hbtns';
+    DPARTS.forEach(p => { const b = document.createElement('button'); b.type = 'button'; b.disabled = !day.open; b.setAttribute('aria-pressed', String(mine === p)); b.innerHTML = `<span class="em">${DICON[p]}</span>${p}`; b.onclick = () => castVote(day, mine === p ? null : p); btns.append(b); });
+    bd.append(btns);
+    const nm2 = document.createElement('div'); nm2.className = 'hnames';
+    const chip = (id, name, p) => `<span class="nchip${id === user.id ? ' me' : ''}" style="color:${PCOL[p][0]};background:${PCOL[p][1]};border-color:${PCOL[p][0]}33">${esc(name)}</span>`;
+    DPARTS.forEach(p => {
+      const who = votes.filter(v => v.part === p).map(v => ({ id: v.trainee_id, n: nm(v.trainee_id) })).sort((a, b) => a.n.localeCompare(b.n, 'ko'));
+      nm2.insertAdjacentHTML('beforeend', `<div class="col"><b style="color:${PCOL[p][0]}">${DICON[p]} ${p} ${who.length}명</b><div class="chipsw">${who.map(w => chip(w.id, w.n, p)).join('') || '<span class="none">아직 없어요</span>'}</div></div>`);
+    });
+    if (undecided.length) nm2.insertAdjacentHTML('beforeend', `<div class="col wide"><b style="color:${PCOL['미정'][0]}">🤔 미정 ${undecided.length}명</b><div class="chipsw">${undecided.sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(r => chip(r.id, r.name, '미정')).join('')}</div></div>`);
+    bd.append(nm2);
+  }
+  // 포지션 배정 / 희망 포지션
+  const lday = daily.days.filter(d => d.date >= t && daily.lineups.some(l => l.day_id === d.id))[0];
   const sday = daily.days.find(d => d.system && d.date >= t);
-  const lday = [...daily.days].filter(d => d.date >= t && daily.lineups.some(l => l.day_id === d.id))[0];
-  if (!vday && !sday && !lday) return box.classList.add('hidden');
-  box.classList.remove('hidden'); box.innerHTML = '';
-  const head = document.createElement('div'); head.className = 'vh';
-  const left = vday ? `${fmtD(vday.date)} 선택 파트 투표` : sday ? `${fmtD(sday.date)} 시스템 훈련` : `${fmtD(lday.date)} 포지션 배정`;
-  head.innerHTML = `<b><i class="fa-solid fa-check-to-slot"></i>${esc(left)}</b><span class="when">${relDay((vday || sday || lday).date)}</span>`;
-  box.append(head);
-  const body = document.createElement('div'); body.className = 'vb'; box.append(body);
-  if (vday) body.append(voteBox(vday, { redraw: drawHomeVote }));
-  const left2 = openVoteDays().filter(d => d.id !== vday?.id && !myVote(d.id)).length;
-  if (left2) { const r = document.createElement('div'); r.className = 'vline'; r.innerHTML = `<span class="ic"><i class="fa-regular fa-calendar"></i></span><span class="tx"><b>안 고른 날 ${left2}일</b><span>여러 날을 한 번에 고를 수 있어요</span></span><button class="go" type="button">한 번에 고르기</button>`; r.querySelector('button').onclick = () => go('daily'); body.append(r); }
   if (lday) {
     const m = myLineup(lday), r = document.createElement('div'); r.className = 'vline';
     r.innerHTML = `<span class="ic" style="background:var(--yellow-l);color:var(--yellow-d)"><i class="fa-solid fa-people-group"></i></span><span class="tx"><b>${esc(fmtD(lday.date))} 포지션 배정이 나왔어요</b><span>${m && m.ti >= 0 ? `${m.ti + 1}팀 · ` + m.seq.map((p, i) => `${m.labels[i]}안 ${p}`).join(' / ') : '팀과 자리를 확인해 보세요'}</span></span><button class="go" type="button">보기</button>`;
-    r.querySelector('button').onclick = () => go('daily'); body.append(r);
-  } else if (sday) {
-    const w = daily.wishes.find(x => x.day_id === sday.id)?.positions || [], r = document.createElement('div'); r.className = 'vline';
-    r.innerHTML = `<span class="ic" style="background:var(--info-l);color:var(--info)"><i class="fa-solid fa-volleyball"></i></span><span class="tx"><b>${esc(fmtD(sday.date))} 시스템 훈련 희망 포지션</b><span>${w.length ? w.map((p, i) => `${i + 1}지망 ${p}`).join(' · ') : sday.open ? '아직 고르지 않았어요' : '마감되었어요'}</span></span><button class="go" type="button">${w.length ? '바꾸기' : '고르기'}</button>`;
-    r.querySelector('button').onclick = () => go('daily'); body.append(r);
+    r.querySelector('button').onclick = () => go('daily'); bd.append(r);
+  } else if (sday && user.role !== 'instructor') {
+    const w = myPref(), r = document.createElement('div'); r.className = 'vline';
+    r.innerHTML = `<span class="ic" style="background:var(--info-l);color:var(--info)"><i class="fa-solid fa-volleyball"></i></span><span class="tx"><b>내 희망 포지션 <small class="muted">(${esc(fmtD(sday.date))} 시스템 훈련 편성에 반영)</small></b><span>${w.length ? w.map((p, i) => `${i + 1}. ${p}`).join(' · ') : '아직 고르지 않았어요'}</span></span><button class="go" type="button">${w.length ? '바꾸기' : '고르기'}</button>`;
+    r.querySelector('button').onclick = () => go('daily'); bd.append(r);
   }
+}
+
+/* 배구공 모으기: 일기 점수(공격·수비·세트) 모두 → 반 개, 일기 글(10자 이상)까지 → 한 개 */
+const BALL_SVG = (on, sz) => `<svg width="${sz}" height="${sz}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" fill="${on ? '#F8BE34' : '#E6EAF1'}" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5"/><g fill="none" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5" stroke-linecap="round"><path d="M50 50C50 30 62 15 82 12"/><path d="M38 7C30 27 35 44 50 50"/><path d="M50 50C32 60 22 76 25 92"/><path d="M7 60C22 50 38 47 50 50"/><path d="M50 50C70 60 86 58 95 45"/><path d="M78 89C74 70 64 57 50 50"/></g></svg>`;
+const ballHtml = (f, sz) => `<span class="bwrap" style="position:relative;display:inline-block;width:${sz}px;height:${sz}px;vertical-align:middle">${BALL_SVG(false, sz)}<span style="position:absolute;left:0;top:0;bottom:0;width:${f * 100}%;overflow:hidden">${BALL_SVG(true, sz)}</span></span>`;
+const DIARY_MIN = 10;
+function ballFill(date) {
+  const e = (typeof diary !== 'undefined' ? diary : []).find(x => x.date === date); if (!e) return 0;
+  const sc = e.attack != null && e.defense != null && e.setting != null;
+  const tx = (e.content || '').trim().length >= DIARY_MIN;
+  return (sc ? .5 : 0) + (tx ? .5 : 0);
+}
+function ballDates() {
+  const ds = [...new Set((daily?.days || []).filter(d => user.role === 'instructor' || inBatch(user, d.batch)).map(d => d.date))].sort();
+  if (ds.length) return ds;
+  return [...new Set((typeof diary !== 'undefined' ? diary : []).map(e => e.date))].sort().slice(0, 5);
+}
+let ballPrev = {}, ballFetching = false;
+function drawBalls() {
+  const on = features.diary && user && user.role !== 'instructor';
+  ['hBalls', 'dBalls'].forEach(id => $(id).classList.toggle('hidden', !on));
+  if (!on) return;
+  if (!daily && features.daily && !ballFetching) { ballFetching = true; fetchDaily().then(() => { ballFetching = false; drawBalls(); }); }
+  let dates = ballDates(); const slots = Math.max(5, dates.length);
+  const t = todayKST(), fills = dates.map(ballFill);
+  const full = fills.filter(f => f === 1).length, sum = fills.reduce((a, b) => a + b, 0);
+  const html = `<div class="bh"><b style="display:flex;align-items:center;gap:6px">${ballHtml(1, 22)} 배구공 모으기</b><span class="muted">${sum % 1 ? sum.toFixed(1) : sum}개 / ${slots}개</span></div>
+    <p class="muted" style="margin:2px 0 0">배구일기에 오늘 점수(공격·수비·세트)를 모두 매기면 <b>반 개</b>, 일기까지 쓰면 <b>한 개</b>를 채워요.</p>
+    <div class="basket">${Array.from({ length: slots }, (_, i) => {
+      const dt = dates[i], f = dt ? fills[i] : 0, pop = dt && ballPrev[dt] !== undefined && ballPrev[dt] < f;
+      const lab = dt ? `${+dt.slice(5, 7)}/${+dt.slice(8)}(${'일월화수목금토'[new Date(dt + 'T00:00:00').getDay()]})` : '-';
+      return `<div class="slot"><div class="ball${pop ? ' pop' : ''}" role="img" aria-label="${lab} ${f === 1 ? '한 개' : f ? '반 개' : '아직'}">${ballHtml(f, 44)}</div><small class="${dt === t ? 'td' : ''}">${dt === t ? '오늘' : lab}</small></div>`;
+    }).join('')}</div>
+    <div class="bfoot"><span>${full >= 4 ? '🎉 4개를 모두 채웠어요!' : `한 개를 꽉 채운 날 <b>${full}일</b> · ${4 - full}개 더 채우면 기념품!`}</span><span class="gift${full >= 4 ? '' : ' off'}">🎁 4개 이상 기념품</span></div>`;
+  ['hBalls', 'dBalls'].forEach(id => $(id).innerHTML = html);
+  dates.forEach((d, i) => ballPrev[d] = fills[i]);
 }
 
 /* 연수 일정·투표 화면 */
@@ -1321,6 +1444,7 @@ function drawDaily() {
   const box = $('dyBody'); box.innerHTML = '';
   if (!daily.days.length) { box.innerHTML = '<p class="empty">아직 등록된 연수 일정이 없어요.<br>강사님이 일정을 올리면 여기에서 투표할 수 있어요.</p>'; return; }
   const t = daily.today, open = openVoteDays();
+  if (user.role !== 'instructor') box.append(prefCard());
   // 한 번에 고르기
   if (open.length) {
     const c = document.createElement('div'); c.className = 'card';
@@ -1365,54 +1489,45 @@ function dayCard(d) {
   if (d.part_vote) { const h = document.createElement('p'); h.className = 'q'; h.textContent = '선택 파트 연습'; c.append(h); c.append(voteBox(d, { redraw: drawDaily })); }
   const lu = daily.lineups.find(x => x.day_id === d.id);
   if (lu) c.append(lineupView(d, lu));
-  else if (d.system) c.append(wishBox(d));
+  else if (d.system) { const n = document.createElement('p'); n.className = 'muted'; n.style.margin = d.part_vote ? '14px 0 0' : '0'; n.innerHTML = '<i class="fa-solid fa-volleyball"></i> 시스템 훈련·연습게임 날이에요. 위의 <b>내 희망 포지션</b>으로 팀과 자리를 짜서 알려 드려요.'; c.append(n); }
   return c;
 }
-function wishBox(d) {
-  const w = document.createElement('div'); w.style.marginTop = d.part_vote ? '16px' : '0';
-  const saved = daily.wishes.find(x => x.day_id === d.id)?.positions || [];
-  const cur = wishEdit[d.id] ?? saved.slice();
-  const dirty = JSON.stringify(cur) !== JSON.stringify(saved);
-  w.innerHTML = `<p class="q">희망 포지션 <span class="muted" style="font-weight:400">(최대 3개, 누른 순서대로 1·2·3지망)</span></p>
-    <p class="muted" style="margin:0">고르지 않으면 어느 자리든 괜찮다는 뜻이에요. 강사님들이 희망을 우선으로 A~C안을 짜서 알려 드려요.</p>`;
+let prefEdit = null;
+function prefCard() {
+  const c = document.createElement('div'); c.className = 'card'; c.style.marginBottom = '12px'; c.id = 'prefCard';
+  const saved = myPref(), cur = prefEdit ?? saved.slice(), dirty = JSON.stringify(cur) !== JSON.stringify(saved);
+  c.innerHTML = `<b style="font-size:16px">🏐 내 희망 포지션</b>
+    <p class="muted" style="margin:2px 0 0">원하는 자리를 <b>원하는 순서대로</b> 눌러 주세요(개수 제한 없음). 시스템 훈련·연습게임 날 팀 편성에 이 순서가 반영되고, <b>편성 전까지 언제든</b> 바꿀 수 있어요.</p>`;
   const court = document.createElement('div'); court.className = 'court wcourt';
   LPOS.forEach(p => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'cell'; b.disabled = !d.open;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'cell';
     const k = cur.indexOf(p);
     b.setAttribute('aria-pressed', String(k >= 0));
-    b.innerHTML = (k >= 0 ? `<span class="rk">${k + 1}지망</span>` : '') + esc(p);
-    b.onclick = () => {
-      const arr = (wishEdit[d.id] ?? saved.slice()).slice(), i = arr.indexOf(p);
-      if (i >= 0) arr.splice(i, 1); else { if (arr.length >= 3) return toast('희망 포지션은 3개까지 고를 수 있어요.'); arr.push(p); }
-      wishEdit[d.id] = arr; drawDaily();
-    };
+    b.innerHTML = (k >= 0 ? `<span class="rk">${k + 1}</span>` : '') + esc(p);
+    b.onclick = () => { const arr = (prefEdit ?? saved.slice()).slice(), i = arr.indexOf(p); i >= 0 ? arr.splice(i, 1) : arr.push(p); prefEdit = arr; drawDaily(); };
     court.append(b);
   });
-  w.append(court);
+  c.append(court);
   const sum = document.createElement('p'); sum.className = 'muted'; sum.style.margin = '8px 0 0';
-  sum.innerHTML = '선택: <b>' + (cur.length ? cur.map((p, i) => `${i + 1}지망 ${esc(p)}`).join(' · ') : '상관없음') + '</b>' + (dirty ? ' <span style="color:#B42318;font-weight:700">· 저장 안 됨</span>' : saved.length ? ' · 저장됨' : '');
-  w.append(sum);
-  if (d.open) {
-    const row = document.createElement('div'); row.style.cssText = 'display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:10px';
-    const imp = document.createElement('button'); imp.type = 'button'; imp.className = 'btn btn-ghost'; imp.style.fontSize = '13.5px'; imp.textContent = '희망 조사에서 불러오기';
-    imp.onclick = async () => {
-      const s = await api('survey_get');
-      const ps = (s.ok && s.survey?.positions) || [];
-      if (!ps.length) return toast('연습 희망 조사에서 고른 포지션이 없어요.');
-      wishEdit[d.id] = ps.slice(0, 3); drawDaily(); toast(ps.length > 3 ? '앞의 3개를 불러왔어요. 순서를 확인해 주세요.' : '불러왔어요. 순서를 확인하고 저장해 주세요.');
-    };
-    const sv = document.createElement('button'); sv.type = 'button'; sv.className = 'btn btn-primary'; sv.textContent = saved.length || dirty ? '희망 포지션 저장' : '이대로 저장 (상관없음)';
-    sv.onclick = async () => {
-      sv.disabled = true;
-      const r = await api('daily_save', { wishes: [{ day_id: d.id, positions: cur }] });
-      sv.disabled = false;
-      if (!r.ok || (r.skipped || []).length) { toast(r.message || '이미 마감된 날이에요.'); await fetchDaily(true); return drawDaily(); }
-      daily.wishes = daily.wishes.filter(x => x.day_id !== d.id).concat([{ day_id: d.id, positions: cur }]);
-      delete wishEdit[d.id]; drawDaily(); toast('희망 포지션을 저장했어요');
-    };
-    row.append(imp, sv); w.append(row);
-  }
-  return w;
+  sum.innerHTML = '순서: <b>' + (cur.length ? cur.map((p, i) => `${i + 1}. ${esc(p)}`).join(' · ') : '상관없음') + '</b>' + (dirty ? ' <span style="color:#B42318;font-weight:700">· 저장 안 됨</span>' : daily.pref ? ' · 저장됨' : '');
+  c.append(sum);
+  const row = document.createElement('div'); row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;margin-top:10px';
+  const imp = document.createElement('button'); imp.type = 'button'; imp.className = 'btn btn-ghost'; imp.style.fontSize = '13px'; imp.textContent = '희망 조사에서 불러오기';
+  imp.onclick = async () => {
+    const r = await api('survey_get'); const ps = (r.ok && r.survey?.positions) || [];
+    if (!ps.length) return toast('연습 희망 조사에서 고른 포지션이 없어요.');
+    prefEdit = ps.slice(); drawDaily(); toast('불러왔어요. 순서를 확인하고 저장해 주세요.');
+  };
+  const clr = document.createElement('button'); clr.type = 'button'; clr.className = 'btn btn-ghost'; clr.style.fontSize = '13px'; clr.textContent = '다시 고르기';
+  clr.onclick = () => { prefEdit = []; drawDaily(); };
+  const sv = document.createElement('button'); sv.type = 'button'; sv.className = 'btn btn-primary'; sv.textContent = '저장';
+  sv.onclick = async () => {
+    sv.disabled = true; const r = await api('pos_save', { positions: cur }); sv.disabled = false;
+    if (!r.ok) return toast(r.message);
+    daily.pref = r.pref; prefEdit = null; drawDaily(); drawHomeVote(); toast('희망 포지션을 저장했어요');
+  };
+  row.append(imp, clr, sv); c.append(row);
+  return c;
 }
 function lineupView(d, lu) {
   const w = document.createElement('div'); w.style.marginTop = d.part_vote ? '16px' : '0';
@@ -1439,6 +1554,10 @@ function lineupView(d, lu) {
   w.append(grid);
   return w;
 }
+
+// 일기 그래프가 다시 그려질 때 배구공도 함께
+const drawChart0 = drawChart;
+drawChart = function (p = '') { drawChart0(p); drawBalls(); };
 
 /* ---------- 시작 ---------- */
 if (localStorage.getItem('sv_token') && user) {

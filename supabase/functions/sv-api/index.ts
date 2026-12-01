@@ -327,7 +327,7 @@ async function traineeDelete(id: number) {
     if (!c1 && !c2 && !c3) mine.push(f);
   }
   // 기록 삭제 → 계정 삭제 (보관함·받은 영상은 계정 삭제 시 함께 지워짐)
-  const steps: [string, string][] = [["vball_records", "trainee_id"], ["sv_diary", "trainee_id"], ["sv_survey", "trainee_id"], ["sv_reviews", "trainee_id"], ["sv_notice_reads", "trainee_id"], ["sv_video_logs", "trainee_id"], ["sv_part_votes", "trainee_id"], ["sv_pos_wishes", "trainee_id"], ["sv_aftercare", "trainee_id"]];
+  const steps: [string, string][] = [["vball_records", "trainee_id"], ["sv_diary", "trainee_id"], ["sv_survey", "trainee_id"], ["sv_reviews", "trainee_id"], ["sv_notice_reads", "trainee_id"], ["sv_video_logs", "trainee_id"], ["sv_part_votes", "trainee_id"], ["sv_pos_wishes", "trainee_id"], ["sv_aftercare", "trainee_id"], ["sv_pos_pref", "trainee_id"]];
   for (const [tb, col] of steps) {
     const { error } = await db.from(tb).delete().eq(col, id);
     if (error) return fail(`기록을 지우는 중 문제가 생겼어요 (${tb}): ${error.message}`, 500);
@@ -482,21 +482,33 @@ const nameMap = async (ids: number[]) => {
   return Object.fromEntries((data || []).map((r: any) => [r.id, r.name])) as Record<number, string>;
 };
 const lineupIds = (data: any) => [...new Set([...(data?.participants || []), ...((data?.teams || []).flat())].map(Number))];
-// 연수생: 내 기수의 연수일(지난 7일~앞으로), 모두의 투표, 내 희망 포지션, 배포된 배정
+// 연수생: 내 기수의 연수일, 모두의 투표, 내 희망 포지션, 배포된 배정, 같은 기수 명단(미투표 표시용)
 async function dailyGet(me: Trainee | null, role: string) {
-  const from = new Date(Date.now() + 9 * 36e5 - 7 * 864e5).toISOString().slice(0, 10);
-  let q = db.from("sv_days").select("*").gte("date", from).order("date");
+  let q = db.from("sv_days").select("*").order("date");
   if (role === "trainee") q = q.in("batch", batchesOf(me!.batch));
-  const { data: days } = await q;
+  const [{ data: days }, { data: pref }, { data: ros }] = await Promise.all([
+    q,
+    me ? db.from("sv_pos_pref").select("positions,updated_at").eq("trainee_id", me.id).maybeSingle() : Promise.resolve({ data: null } as any),
+    db.from("vball_trainees").select("id,name,batch").eq("active", true).neq("batch", INSTRUCTOR),
+  ]);
+  const mine = role === "trainee" ? batchesOf(me!.batch) : null;
+  const roster = (ros || []).filter((t: any) => !mine || overlaps(mine, batchesOf(t.batch))).map((t: any) => ({ id: t.id, name: t.name, batch: t.batch }));
   const ids = (days || []).map((d: any) => d.id);
-  if (!ids.length) return json({ ok: true, today: today(), days: [], votes: [], wishes: [], lineups: [], names: {} });
+  if (!ids.length) return json({ ok: true, today: today(), days: [], votes: [], wishes: [], lineups: [], names: {}, pref: pref || null, roster });
   const [{ data: votes }, { data: wishes }, { data: lines }] = await Promise.all([
     db.from("sv_part_votes").select("day_id,trainee_id,part").in("day_id", ids),
     me ? db.from("sv_pos_wishes").select("day_id,positions").in("day_id", ids).eq("trainee_id", me.id) : Promise.resolve({ data: [] } as any),
     db.from("sv_lineups").select("day_id,data,published_at").in("day_id", ids).eq("published", true),
   ]);
   const names = await nameMap([...(votes || []).map((v: any) => v.trainee_id), ...(lines || []).flatMap((l: any) => lineupIds(l.data))]);
-  return json({ ok: true, today: today(), days: (days || []).map((d: any) => ({ ...d, open: dayOpen(d) })), votes: votes || [], wishes: wishes || [], lineups: lines || [], names });
+  return json({ ok: true, today: today(), days: (days || []).map((d: any) => ({ ...d, open: dayOpen(d) })), votes: votes || [], wishes: wishes || [], lineups: lines || [], names, pref: pref || null, roster });
+}
+// 희망 포지션 (순위 순, 개수 제한 없음) — 팀 편성 때 이 값을 씀
+async function posSave(me: Trainee, b: any) {
+  const positions = [...new Set((Array.isArray(b.positions) ? b.positions : []).map(String).filter((p: string) => POS.includes(p)))];
+  const row = { trainee_id: me.id, positions, updated_at: new Date().toISOString() };
+  const { error } = await db.from("sv_pos_pref").upsert(row);
+  return error ? fail("저장하지 못했어요: " + error.message, 500) : json({ ok: true, pref: row });
 }
 async function dailySave(me: Trainee, b: any) {
   const votes = Array.isArray(b.votes) ? b.votes.slice(0, 30) : [], wishes = Array.isArray(b.wishes) ? b.wishes.slice(0, 30) : [];
@@ -531,7 +543,8 @@ async function adminDays(batch: string) {
     db.from("sv_pos_wishes").select("day_id,trainee_id,positions,updated_at").in("day_id", ids),
     db.from("sv_lineups").select("*").in("day_id", ids),
   ]) : [{ data: [] }, { data: [] }, { data: [] }] as any;
-  return json({ ok: true, today: today(), days: (days || []).map((d: any) => ({ ...d, open: dayOpen(d) })), votes: votes || [], wishes: wishes || [], lineups: lines || [] });
+  const { data: prefs } = await db.from("sv_pos_pref").select("trainee_id,positions,updated_at");
+  return json({ ok: true, today: today(), days: (days || []).map((d: any) => ({ ...d, open: dayOpen(d) })), votes: votes || [], wishes: wishes || [], lineups: lines || [], prefs: prefs || [] });
 }
 async function adminDaySave(b: any) {
   const batch = str(b.batch, 20);
@@ -614,6 +627,7 @@ Deno.serve(async (req) => {
       if (a === "diary_delete") { await db.from("sv_diary").delete().eq("trainee_id", s.trainee.id).eq("date", String(b.date || "")); return json({ ok: true }); }
     }
     if (a === "daily_get") return need("daily") || await dailyGet(s.trainee, s.role);
+    if (a === "pos_save") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("daily") || await posSave(s.trainee, b); }
     if (a === "daily_save") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("daily") || await dailySave(s.trainee, b); }
     if (s.trainee && a === "aftercare_get") {
       const blocked = need("aftercare"); if (blocked) return blocked;

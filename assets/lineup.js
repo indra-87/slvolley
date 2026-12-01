@@ -4,13 +4,13 @@
  */
 (function (root) {
   const POS = ['레프트', '세터', '라이트', '센터(속공)', '앞차', '백차', '레프트백', '센터백', '라이트백'];
-  // 인원이 9명보다 적을 때 먼저 비우는 자리 (앞쪽일수록 먼저 비움). 세터는 사실상 비우지 않음.
-  const EMPTY_ORDER = ['센터백', '백차', '앞차', '레프트백', '라이트백', '센터(속공)', '라이트', '레프트', '세터'];
-  const W = [10, 8, 6];           // 1·2·3지망 가중치
+  // 희망 순위별 가중치: 1지망 10, 2지망 8, 3지망 6, 4지망 4, 5지망부터 2
+  const W = [10, 8, 6, 4, 2, 2, 2, 2, 2];
+  const wt = (k) => W[Math.min(k, W.length - 1)];
+  // 9명보다 적은 팀의 빈자리는 따로 정하지 않음: 희망 자리를 최대한 채우고, 남는 자리는 쉬는 팀 사람이 채움
   const YIELD = 14;               // 앞 안에서 희망 자리에 섰고, 같은 자리를 원하는 팀원이 아직 못 섰으면 양보
   const MISSED = 4;               // 앞 안에서 희망 자리에 한 번도 못 선 사람 우선
   const ROTATE = 3;               // 같은 자리 반복 줄이기
-  const KEEP_WISHED = 20;         // 누군가 원하는 자리는 비우지 않기
 
   // 시드 고정 난수 (같은 시드 → 같은 결과)
   function rng(seed) {
@@ -44,7 +44,6 @@
   }
 
   const rank = (pl, pos) => (pl.wishes || []).indexOf(pos);
-  const emptyCost = (pos) => EMPTY_ORDER.indexOf(pos) * 3;
 
   /* 한 팀·한 안의 배정
    * team: [{id, wishes}], hist: {id: {pos: 횟수}}, got: {id: 희망 자리에 선 횟수}
@@ -60,7 +59,7 @@
       for (let j = 0; j < cols; j++) {
         if (j >= 9) { row.push(5 + ROTATE * 2 * (h._bench || 0) + r() * noise); continue; } // 10명 이상이면 벤치
         const pos = POS[j], k = rank(pl, pos);
-        let c = k >= 0 ? -W[Math.min(k, W.length - 1)] : 0;
+        let c = k >= 0 ? -wt(k) : 0;
         if (k >= 0 && (h[pos] || 0) > 0 && wishedBy[pos].some((q) => q.id !== pl.id && !((hist[q.id] || {})[pos]))) c += YIELD * h[pos];
         if (k >= 0 && planIdx > 0 && !(got[pl.id] > 0)) c -= MISSED;
         c += ROTATE * (h[pos] || 0) + r() * noise;
@@ -68,11 +67,7 @@
       }
       rows.push(row);
     });
-    while (rows.length < cols) { // 빈자리(더미 행)
-      const row = [];
-      for (let j = 0; j < cols; j++) row.push(j >= 9 ? 0 : emptyCost(POS[j]) + (wishedBy[POS[j]].length ? KEEP_WISHED : 0));
-      rows.push(row);
-    }
+    while (rows.length < cols) rows.push(new Array(cols).fill(0)); // 빈자리(더미 행): 어느 자리든 같음
     const a = hungarian(rows);
     const out = { _bench: [] }; POS.forEach((p) => out[p] = null);
     team.forEach((pl, i) => { const j = a[i]; if (j >= 9) out._bench.push(pl.id); else out[POS[j]] = pl.id; });
@@ -83,18 +78,18 @@
   function teamSatisfaction(team) {
     if (!team.length) return 0;
     const n = team.length, cols = Math.max(9, n), rows = [];
-    team.forEach((pl) => { const row = []; for (let j = 0; j < cols; j++) { const k = j < 9 ? rank(pl, POS[j]) : -1; row.push(k >= 0 ? -W[Math.min(k, 2)] : 0); } rows.push(row); });
+    team.forEach((pl) => { const row = []; for (let j = 0; j < cols; j++) { const k = j < 9 ? rank(pl, POS[j]) : -1; row.push(k >= 0 ? -wt(k) : 0); } rows.push(row); });
     while (rows.length < cols) rows.push(new Array(cols).fill(0));
     const a = hungarian(rows);
     let s = 0; team.forEach((_, i) => s -= rows[i][a[i]]); return s;
   }
 
-  // 같은 자리를 원하는 사람이 한 팀에 몰리지 않게 (1지망 2배, 2·3지망 1배)
+  // 같은 자리를 원하는 사람이 한 팀에 몰리지 않게 (1지망 2, 2지망 1, 3지망 0.5)
   function spread(teams, sizes) {
     const total = sizes.reduce((a, b) => a + b, 0) || 1;
     let pen = 0;
     POS.forEach((p) => {
-      const cnt = teams.map((t) => t.reduce((s, x) => s + (rank(x, p) === 0 ? 2 : rank(x, p) > 0 ? 1 : 0), 0));
+      const cnt = teams.map((t) => t.reduce((s, x) => { const k = rank(x, p); return s + (k === 0 ? 2 : k === 1 ? 1 : k === 2 ? 0.5 : 0); }, 0));
       const all = cnt.reduce((a, b) => a + b, 0);
       cnt.forEach((c, i) => { const e = all * sizes[i] / total; pen += (c - e) * (c - e); });
     });
@@ -162,6 +157,6 @@
     return rows;
   }
 
-  const api = { POS, EMPTY_ORDER, W, hungarian, assignTeam, teamSatisfaction, spread, sizesFor, defaultTeams, splitTeams, makePlans, summary, rng };
+  const api = { POS, W, hungarian, assignTeam, teamSatisfaction, spread, sizesFor, defaultTeams, splitTeams, makePlans, summary, rng };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LINEUP = api;
 })(typeof window !== 'undefined' ? window : globalThis);
