@@ -626,56 +626,72 @@ async function allRows(table: string, cols: string, ids: number[], col = "traine
   return out;
 }
 const kstDate = (iso: string) => new Date(new Date(iso).getTime() + 9 * 36e5).toISOString().slice(0, 10);
+// 기수별로 따로 계산: 1기·2기를 모두 듣는 사람도 기수마다 별도 점수
+// 연수일에 묶인 항목(접속·투표·일기·AI)은 그 기수 날짜만, 시각이 있는 항목(영상·공지·후기·에프터서비스)은
+// 두 기수 사이 경계(앞 기수 마지막 연수일 끝)를 기준으로 나눔. 사전 설문·희망 포지션은 두 기수 모두 인정.
 async function computeScores(ts: { id: number; batch: string }[]) {
   const ids = ts.map((t) => t.id);
-  if (!ids.length) return new Map<number, any>();
+  const out = new Map<number, Map<string, any>>();
+  if (!ids.length) return out;
   const [{ data: days }, visits, sv, pf, votes, diary, vlogs, recs, reads, rv, ac] = await Promise.all([
     db.from("sv_days").select("id,batch,date,part_vote"),
     allRows("sv_visits", "trainee_id,date", ids), allRows("sv_survey", "trainee_id", ids), allRows("sv_pos_pref", "trainee_id", ids),
     allRows("sv_part_votes", "trainee_id,day_id", ids), allRows("sv_diary", "trainee_id,date,content,attack,defense,setting", ids),
-    allRows("sv_video_logs", "trainee_id,video_id", ids), allRows("vball_records", "trainee_id,created_at", ids),
-    allRows("sv_notice_reads", "trainee_id", ids), allRows("sv_reviews", "trainee_id", ids), allRows("sv_aftercare", "trainee_id", ids),
+    allRows("sv_video_logs", "trainee_id,video_id,at", ids), allRows("vball_records", "trainee_id,created_at", ids),
+    allRows("sv_notice_reads", "trainee_id,notice_id,at", ids), allRows("sv_reviews", "trainee_id,updated_at", ids), allRows("sv_aftercare", "trainee_id,updated_at", ids),
   ]);
   const by = (rows: any[], id: number) => rows.filter((r) => r.trainee_id === id);
-  const out = new Map<number, any>();
+  const datesOf = (b: string) => [...new Set((days || []).filter((d: any) => d.batch === b).map((d: any) => d.date as string))].sort();
   for (const t of ts) {
-    const mine = batchesOf(t.batch), myDays = (days || []).filter((d: any) => mine.includes(d.batch));
-    const dates = [...new Set(myDays.map((d: any) => d.date as string))].sort();
-    const first = dates[0], last = dates[dates.length - 1];
-    const pts: Record<string, number> = {}, cnt: Record<string, number> = {}, max: Record<string, number | null> = {};
-    // 접속 (연속)
-    const vset = new Set(by(visits, t.id).map((v) => v.date));
-    let streak = 0, vp = 0, vn = 0, vmax = 0;
-    dates.forEach((d, i) => { vmax += Math.min(i + 1, 3); if (vset.has(d)) { streak++; vn++; vp += Math.min(streak, 3); } else streak = 0; });
-    pts.visit = vp; cnt.visit = vn; max.visit = vmax;
-    pts.survey = by(sv, t.id).length ? 3 : 0; max.survey = 3;
-    pts.pref = by(pf, t.id).length ? 3 : 0; max.pref = 3;
-    const voteDays = new Set(myDays.filter((d: any) => d.part_vote).map((d: any) => d.id));
-    cnt.vote = pts.vote = by(votes, t.id).filter((v) => voteDays.has(v.day_id)).length; max.vote = voteDays.size;
-    // 배구일기 (배구공과 같은 기준)
-    const dmap = new Map(by(diary, t.id).map((e) => [e.date, e]));
-    let dp = 0, dn = 0, prev = 0;
-    for (const d of dates) {
-      const e: any = dmap.get(d);
-      const f = !e ? 0 : ((e.attack != null && e.defense != null && e.setting != null) ? .5 : 0) + ((e.content || "").trim().length >= 10 ? .5 : 0);
-      if (f) { dn++; dp += f === 1 ? 5 : 2; if (prev) dp += 2; }
-      prev = f;
-    }
-    pts.diary = dp; cnt.diary = dn; max.diary = dates.length ? dates.length * 5 + (dates.length - 1) * 2 : 0;
-    cnt.video = pts.video = new Set(by(vlogs, t.id).map((v) => v.video_id)).size; max.video = null;
-    const aiDays = new Set(by(recs, t.id).map((r) => kstDate(r.created_at)).filter((d) => first && d >= first && d <= last));
-    cnt.ai = aiDays.size; pts.ai = aiDays.size * 2; max.ai = dates.length * 2;
-    cnt.notice = pts.notice = by(reads, t.id).length; max.notice = null;
-    pts.review = by(rv, t.id).length ? 5 : 0; max.review = 5;
-    pts.aftercare = by(ac, t.id).length ? 2 : 0; max.aftercare = 2;
-    const items = SCORE_ITEMS.map(([k, label, rule]) => ({ k, label, rule, pts: pts[k] || 0, n: cnt[k] ?? null, max: max[k] ?? null }));
-    out.set(t.id, { total: items.reduce((a, b) => a + b.pts, 0), items, dates });
+    const res = new Map<string, any>();
+    // 연수일이 있는 기수만, 시작 날짜 순으로
+    const groups = batchesOf(t.batch).map((b) => ({ b, dates: datesOf(b) })).filter((g) => g.dates.length).sort((x, y) => x.dates[0] < y.dates[0] ? -1 : 1);
+    if (!groups.length) groups.push({ b: batchesOf(t.batch)[0], dates: [] });
+    groups.forEach((g, gi) => {
+      const myDays = (days || []).filter((d: any) => d.batch === g.b), dates = g.dates;
+      const first = dates[0], last = dates[dates.length - 1];
+      // 시각이 있는 항목의 기간: (앞 기수 마지막 연수일 끝, 이 기수 마지막 연수일 끝]
+      const endOf = (d: string) => new Date(d + "T23:59:59+09:00").getTime();
+      const lo = gi > 0 ? endOf(groups[gi - 1].dates[groups[gi - 1].dates.length - 1]) : -Infinity;
+      const hi = gi < groups.length - 1 ? endOf(last) : Infinity;
+      const inWin = (iso: string) => { const x = new Date(iso).getTime(); return x > lo && x <= hi; };
+      const pts: Record<string, number> = {}, cnt: Record<string, number> = {}, max: Record<string, number | null> = {};
+      const vset = new Set(by(visits, t.id).map((v) => v.date));
+      let streak = 0, vp = 0, vn = 0, vmax = 0;
+      dates.forEach((d, i) => { vmax += Math.min(i + 1, 3); if (vset.has(d)) { streak++; vn++; vp += Math.min(streak, 3); } else streak = 0; });
+      pts.visit = vp; cnt.visit = vn; max.visit = vmax;
+      pts.survey = by(sv, t.id).length ? 3 : 0; max.survey = 3;
+      pts.pref = by(pf, t.id).length ? 3 : 0; max.pref = 3;
+      const voteDays = new Set(myDays.filter((d: any) => d.part_vote).map((d: any) => d.id));
+      cnt.vote = pts.vote = by(votes, t.id).filter((v) => voteDays.has(v.day_id)).length; max.vote = voteDays.size;
+      const dmap = new Map(by(diary, t.id).map((e) => [e.date, e]));
+      let dp = 0, dn = 0, prev = 0;
+      for (const d of dates) {
+        const e: any = dmap.get(d);
+        const f = !e ? 0 : ((e.attack != null && e.defense != null && e.setting != null) ? .5 : 0) + ((e.content || "").trim().length >= 10 ? .5 : 0);
+        if (f) { dn++; dp += f === 1 ? 5 : 2; if (prev) dp += 2; }
+        prev = f;
+      }
+      pts.diary = dp; cnt.diary = dn; max.diary = dates.length ? dates.length * 5 + (dates.length - 1) * 2 : 0;
+      cnt.video = pts.video = new Set(by(vlogs, t.id).filter((v) => !v.at || inWin(v.at)).map((v) => v.video_id)).size; max.video = null;
+      const aiDays = new Set(by(recs, t.id).map((r) => kstDate(r.created_at)).filter((d) => first && d >= first && d <= last));
+      cnt.ai = aiDays.size; pts.ai = aiDays.size * 2; max.ai = dates.length * 2;
+      cnt.notice = pts.notice = new Set(by(reads, t.id).filter((r) => !r.at || inWin(r.at)).map((r) => r.notice_id)).size; max.notice = null;
+      pts.review = by(rv, t.id).some((r) => !r.updated_at || inWin(r.updated_at)) ? 5 : 0; max.review = 5;
+      pts.aftercare = by(ac, t.id).some((r) => !r.updated_at || inWin(r.updated_at)) ? 2 : 0; max.aftercare = 2;
+      const items = SCORE_ITEMS.map(([k, label, rule]) => ({ k, label, rule, pts: pts[k] || 0, n: cnt[k] ?? null, max: max[k] ?? null }));
+      res.set(g.b, { batch: g.b, total: items.reduce((a, b) => a + b.pts, 0), items, dates });
+    });
+    out.set(t.id, res);
   }
   return out;
 }
 async function scoreGet(me: Trainee) {
-  const m = await computeScores([{ id: me.id, batch: me.batch }]);
-  return json({ ok: true, today: today(), score: m.get(me.id) });
+  const m = (await computeScores([{ id: me.id, batch: me.batch }])).get(me.id)!;
+  const list = [...m.values()], t = today();
+  // 지금 진행 중이거나 다가오는 기수 (모두 끝났으면 마지막 기수)
+  const cur = list.find((g) => g.dates.length && g.dates[g.dates.length - 1] >= t) || list[list.length - 1];
+  return json({ ok: true, today: t, current: cur?.batch, batches: list, score: cur });
 }
 async function adminScores(batch: string) {
   const [{ data: tr }, { data: meta }] = await Promise.all([
@@ -684,7 +700,8 @@ async function adminScores(batch: string) {
   ]);
   const ts = (tr || []).filter((t: any) => batchesOf(t.batch).includes(batch));
   const m = await computeScores(ts);
-  const rows = ts.map((t: any) => ({ id: t.id, name: t.name, batch: t.batch, ...m.get(t.id) })).sort((a: any, b: any) => b.total - a.total || a.name.localeCompare(b.name, "ko"));
+  const rows = ts.map((t: any) => ({ ...(m.get(t.id)?.get(batch) || { total: 0, items: [] }), id: t.id, name: t.name, batch: t.batch }))
+    .sort((a: any, b: any) => b.total - a.total || a.name.localeCompare(b.name, "ko"));
   return json({ ok: true, items: SCORE_ITEMS.map(([k, label, rule]) => ({ k, label, rule })), rows, meta: meta || null });
 }
 async function adminScoreSnapshot(batch: string, who: string) {

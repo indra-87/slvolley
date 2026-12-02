@@ -1730,7 +1730,7 @@ drawChart = function (p = '') { drawChart0(p); drawBalls(); };
 const LEVELS = [[0, '🌱 새싹'], [20, '🏐 루키'], [40, '🔥 열정 플레이어'], [60, '⚡ 에이스'], [80, '👑 슬기로운 배구인']];
 const SC_ICON = { visit: ['fa-door-open', '#E3ECFB', '#1F4FA8'], survey: ['fa-clipboard-list', '#FFE8E1', '#8A2E1A'], pref: ['fa-volleyball', '#E6F4FA', '#1D6F91'], vote: ['fa-check-to-slot', '#FFF1CC', '#7A5C00'], diary: ['fa-book', '#E3ECFB', '#1F4FA8'], video: ['fa-circle-play', '#FDE4E1', '#B3261E'], ai: ['fa-wand-magic-sparkles', '#EFEBFC', '#5B45C6'], notice: ['fa-bullhorn', '#FFF1CC', '#7A5C00'], review: ['fa-heart', '#FCE4EC', '#B4235A'], aftercare: ['fa-handshake-angle', '#E0F2EC', '#0F7A55'] };
 const SC_GO = { survey: 'survey', pref: 'daily', vote: 'daily', diary: 'diary', video: 'videos', ai: 'ai', notice: 'notices', review: 'review', aftercare: 'aftercare' };
-let score = null, scoreTimer = null;
+let score = null, scoreAll = [], scoreTab = null, scoreTimer = null;
 const levelOf = n => { let i = 0; LEVELS.forEach((l, k) => { if (n >= l[0]) i = k; }); return i; };
 function scoreSoon() { clearTimeout(scoreTimer); scoreTimer = setTimeout(refreshScore, 700); }
 async function refreshScore() {
@@ -1739,8 +1739,9 @@ async function refreshScore() {
   if (!on) return;
   const d = await api('score_get');
   if (!d.ok || !d.score) return;
-  score = d.score;
-  const key = 'sv_score_' + user.id;
+  // 1기·2기를 모두 듣는 사람은 기수마다 따로 (배지·알림은 지금 진행 중인 기수 기준)
+  score = d.score; scoreAll = d.batches || [d.score];
+  const key = 'sv_score_' + user.id + '_' + (score.batch || '');
   let prev = null; try { prev = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
   const now = { total: score.total, items: Object.fromEntries(score.items.map(i => [i.k, i.pts])) };
   try { localStorage.setItem(key, JSON.stringify(now)); } catch {}
@@ -1771,17 +1772,21 @@ async function loadScore() {
 function drawScore() {
   const box = $('scBody');
   if (!score) { box.innerHTML = '<p class="empty">점수를 불러오지 못했어요.</p>'; return; }
-  const n = score.total, li = levelOf(n), next = LEVELS[li + 1];
+  const multi = scoreAll.length > 1;
+  const sc = (multi && scoreAll.find(g => g.batch === scoreTab)) || score;
+  const md2 = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+  const n = sc.total, li = levelOf(n), next = LEVELS[li + 1];
   const base = LEVELS[li][0], pct = next ? Math.min(100, (n - base) / (next[0] - base) * 100) : 100;
-  box.innerHTML = `<div class="sc-hero"><div style="font-size:13px;color:#C9D3E8;font-weight:700">나의 슬기 지수</div>
+  box.innerHTML = (multi ? `<div class="chips" id="scTabs" style="margin:0 0 12px">${scoreAll.map(g => `<button type="button" class="chipb${g.batch === sc.batch ? ' on' : ''}" data-b="${esc(g.batch)}">${esc(g.batch)}${g.dates?.length ? ` <span style="font-weight:500">${md2(g.dates[0])}~${md2(g.dates[g.dates.length - 1])}</span>` : ''}</button>`).join('')}</div>` : '') + `<div class="sc-hero"><div style="font-size:13px;color:#C9D3E8;font-weight:700">나의 슬기 지수${multi ? ' · ' + esc(sc.batch) : ''}</div>
       <div class="n">${n}<small>점</small></div><div class="lv">${esc(LEVELS[li][1])}</div>
       <div class="nx">${next ? `다음 단계 <b style="color:#fff">${esc(next[1])}</b>까지 <b style="color:var(--yellow)">${next[0] - n}점</b>` : '최고 단계에 올랐어요! 정말 대단해요 🎉'}</div>
       <div class="sc-bar"><i style="width:${pct}%"></i></div>
       <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}">${l[0]}</span>`).join('')}</div></div>
-    <p class="muted" style="margin:14px 2px 0">연수에 참여하며 활동할수록 점수가 쌓여요. 다른 사람과 비교하지 않고, 나의 성장만 보여 드려요.</p>
+    <p class="muted" style="margin:14px 2px 0">연수에 참여하며 활동할수록 점수가 쌓여요. 다른 사람과 비교하지 않고, 나의 성장만 보여 드려요.${multi ? ' 기수마다 점수를 따로 모아요.' : ''}</p>
     <div class="sc-list" id="scList"></div>`;
+  box.querySelectorAll('#scTabs button').forEach(b => b.onclick = () => { scoreTab = b.dataset.b; drawScore(); });
   const list = $('scList');
-  score.items.forEach(it => {
+  sc.items.forEach(it => {
     const [ic, bg, fg] = SC_ICON[it.k] || ['fa-star', '#EEF1F6', '#5B6478'];
     const full = it.max != null && it.max > 0 && it.pts >= it.max;
     const dest = SC_GO[it.k], open = !dest || (dest === 'ai' ? features.ai : allowed(dest));
