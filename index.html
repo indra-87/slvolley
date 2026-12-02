@@ -331,6 +331,38 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
 .hnames .wide{grid-column:1/-1}
 @media (min-width:768px){.hnames{grid-template-columns:repeat(4,1fr)}}
 
+/* 슬기 지수 */
+.hello .sj{display:inline-flex;align-items:center;gap:5px;margin-left:6px;vertical-align:top;background:rgba(255,255,255,.1);border:1.5px solid var(--yellow);color:#fff;border-radius:999px;padding:1px 10px 1px 8px;font-size:12px;font-weight:800;line-height:1.6}
+.hello .sj b{color:var(--yellow);font-size:13px}
+.sj.bump,.sjm.bump{animation:bump .7s ease}
+@keyframes bump{0%{transform:scale(1)}30%{transform:scale(1.25)}60%{transform:scale(.95)}100%{transform:scale(1)}}
+header .me .sjm{background:var(--yellow);color:var(--navy);border-radius:999px;padding:0 7px;font-size:11.5px;font-weight:800;margin-left:2px}
+.spop{position:fixed;left:50%;top:12px;transform:translate(-50%,-140%);z-index:90;background:var(--navy);color:#fff;border:2px solid var(--yellow);border-radius:18px;padding:10px 16px;box-shadow:0 10px 30px rgba(11,42,94,.35);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);transition:transform .45s cubic-bezier(.2,1.4,.4,1)}
+.spop.on{transform:translate(-50%,0)}
+.spop .pl{font-family:'Jua',sans-serif;font-size:26px;color:var(--yellow);line-height:1;white-space:nowrap}
+.spop .tx{font-size:13px;line-height:1.4}
+.spop .tx b{display:block;font-size:14px}
+.sc-hero{background:var(--navy);color:#fff;border-radius:22px;padding:22px 20px;text-align:center}
+.sc-hero .n{font-family:'Jua',sans-serif;font-size:56px;line-height:1;color:var(--yellow)}
+.sc-hero .n small{font-size:20px;color:#fff;margin-left:4px}
+.sc-hero .lv{display:inline-block;margin-top:8px;background:rgba(255,255,255,.12);border-radius:999px;padding:4px 12px;font-weight:800;font-size:14px}
+.sc-hero .nx{margin-top:12px;font-size:13px;color:#C9D3E8}
+.sc-bar{height:10px;background:rgba(255,255,255,.15);border-radius:999px;overflow:hidden;margin-top:6px}
+.sc-bar i{display:block;height:100%;background:var(--yellow);border-radius:999px}
+.sc-steps{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:#A9B4CC}
+.sc-steps span.on{color:var(--yellow);font-weight:800}
+.sc-list{display:grid;gap:8px;margin-top:14px}
+.sc-it{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:36px 1fr auto;gap:4px 12px;align-items:center}
+.sc-it .ic{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;grid-row:span 2}
+.sc-it b{font-size:14.5px}
+.sc-it .p{font-family:'Jua',sans-serif;font-size:20px;color:var(--navy);text-align:right;white-space:nowrap}
+.sc-it .p small{font-family:'IBM Plex Sans KR',sans-serif;font-size:11px;color:var(--dim)}
+.sc-it .r{font-size:12px;color:var(--dim);grid-column:2/4}
+.sc-it .mb{grid-column:2/4;height:6px;background:#EEF1F6;border-radius:999px;overflow:hidden}
+.sc-it .mb i{display:block;height:100%;background:var(--teal);border-radius:999px}
+.sc-it.go{cursor:pointer}
+.sc-it .gt{grid-column:2/4;font-size:12.5px;color:var(--navy);font-weight:700}
+
 /* 홈 연수 사전 설문 */
 .hs{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 6px 20px rgba(11,42,94,.10);border:2px solid #F4C9BD}
 .hs .hd{background:#FFE8E1;color:#8A2E1A;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -464,7 +496,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
     <div class="in">
       <button class="back hidden" id="backBtn" aria-label="홈으로"><i class="fa-solid fa-chevron-left"></i></button>
       <div class="ttl disp" id="ttl"><img src="assets/logo.png" alt=""><span>슬기로운 배구생활</span></div>
-      <button class="me" id="meBtn"><span class="av" id="av">?</span><span id="meName"></span></button>
+      <button class="me" id="meBtn"><span class="av" id="av">?</span><span id="meName"></span><span class="sjm hidden" id="meScore"></span></button>
     </div>
   </header>
 
@@ -480,6 +512,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
     <button type="button" data-go="videos"><i class="fa-solid fa-circle-play"></i><span class="s">연수 영상</span><span class="l">영상 자료실</span></button>
     <button type="button" class="sec" data-go="review"><i class="fa-solid fa-heart"></i><span>연수 후기</span></button>
     <button type="button" class="sec" data-go="aftercare"><i class="fa-solid fa-handshake-angle"></i><span>에프터서비스</span></button>
+    <button type="button" class="sec" data-go="score"><i class="fa-solid fa-star"></i><span>슬기 지수</span></button>
     <button type="button" class="sec hidden" data-go="admin" id="tbAdmin"><i class="fa-solid fa-user-shield"></i><span>강사 관리자</span><span class="tag-i l">강사 전용</span></button>
     <button type="button" class="me-tab" data-go="me"><i class="fa-solid fa-user"></i><span>내 정보</span></button>
   </nav>
@@ -489,7 +522,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
     <div class="home">
       <div class="hello">
         <div class="hx">
-          <span class="b" id="hBatch"></span>
+          <span class="b" id="hBatch"></span><button type="button" class="sj hidden" id="hScore" aria-label="슬기 지수 보기">🏐 슬기 지수 <b id="hScoreN">0</b>점</button>
           <h2 class="disp" id="hName"></h2>
           <p>오늘도 즐겁게, 슬기롭게 배구해요!</p>
         </div>
@@ -557,6 +590,11 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
   <main class="wrap narrow hidden" data-view="daily">
     <p class="muted" style="margin:2px 2px 4px">매일 선택 파트 연습에서 하고 싶은 파트를 미리 골라 주세요. 연수 당일까지 언제든 바꿀 수 있고, 누가 어떤 파트를 골랐는지 함께 볼 수 있어요.</p>
     <div id="dyBody"><div class="spin"></div></div>
+  </main>
+
+  <!-- 슬기 지수 -->
+  <main class="wrap narrow hidden" data-view="score">
+    <div id="scBody"><div class="spin"></div></div>
   </main>
 
   <!-- 에프터서비스 -->
@@ -702,6 +740,7 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
     </div>
   </div>
 </div>
+<div class="spop" id="spop" role="status" aria-live="polite"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -709,13 +748,14 @@ const $ = id => document.getElementById(id);
 const btxt = b => String(b || '').split(',').filter(Boolean).join('·');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2400); }
-const api = (a, b) => svApi(a, b, { onAuthFail: logout });
+const SCORE_ACTIONS = new Set(['diary_save', 'daily_save', 'pos_save', 'survey_save', 'review_save', 'aftercare_save', 'notice_read', 'video_log']);
+const api = async (a, b) => { const d = await svApi(a, b, { onAuthFail: logout }); if (d && d.ok && SCORE_ACTIONS.has(a) && typeof scoreSoon === 'function') scoreSoon(); return d; };
 
 let user = null, features = {}, survey = null, surveyDone = false, shownView = null, notices = [], diaryToday = false, reviewDone = false, aftercareDone = false;
 try { user = JSON.parse(localStorage.getItem('sv_user') || 'null'); } catch {}
 
 const PART_ICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세터(토스)': '🙌' };
-const VIEWS = { home: '슬기로운 배구생활', notices: '공지사항', daily: '연수 일정·투표', survey: '연수 사전 설문', diary: '배구일기', videos: '영상 자료실', review: '연수 후기', aftercare: '에프터서비스 신청' };
+const VIEWS = { home: '슬기로운 배구생활', notices: '공지사항', daily: '연수 일정·투표', survey: '연수 사전 설문', diary: '배구일기', videos: '영상 자료실', review: '연수 후기', aftercare: '에프터서비스 신청', score: '슬기 지수' };
 const ALWAYS = { notices: true };
 const allowed = v => v === 'home' || ALWAYS[v] || !!features[v];
 
@@ -769,7 +809,7 @@ async function enter() {
 async function refresh() {
   const d = await api('me');
   if (!d.ok) return;
-  setUser(d.user); setFeatures(d); showNotice(d.notice); renderTiles();
+  setUser(d.user); setFeatures(d); showNotice(d.notice); renderTiles(); refreshScore();
   const v = curView();
   if (!allowed(v)) { toast('지금은 열려 있지 않은 기능이에요.'); go('home'); }
   else if (v !== shownView) route();
@@ -805,7 +845,7 @@ function renderTiles() {
   updateNav();
 }
 // 메뉴 표시: 현재 화면 강조, 닫힌 기능은 흐리게
-const NAV_PARENT = { notices: 'home', survey: 'home', review: 'home', aftercare: 'home' };
+const NAV_PARENT = { notices: 'home', survey: 'home', review: 'home', aftercare: 'home', score: 'home' };
 function updateNav() {
   const v = shownView || 'home';
   const wide = matchMedia('(min-width:1200px)').matches;
@@ -814,7 +854,7 @@ function updateNav() {
     const cur = k === v || (!wide && NAV_PARENT[v] === k);
     b.classList.toggle('on', cur);
     cur ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    b.classList.toggle('off', ['survey', 'diary', 'videos', 'review', 'ai', 'daily', 'aftercare'].includes(k) && !features[k] && user.role !== 'instructor');
+    b.classList.toggle('off', ['survey', 'diary', 'videos', 'review', 'ai', 'daily', 'aftercare', 'score'].includes(k) && !features[k] && user.role !== 'instructor');
   });
 }
 addEventListener('resize', () => user && updateNav());
@@ -850,6 +890,7 @@ function route() {
   if (v === 'review') loadReview();
   if (v === 'daily') loadDaily();
   if (v === 'aftercare') loadAftercare();
+  if (v === 'score') loadScore();
   if (v === 'home') loadHomeNotices();
   window.scrollTo(0, 0);
 }
@@ -1680,6 +1721,73 @@ function lineupView(d, lu) {
 // 일기 그래프가 다시 그려질 때 배구공도 함께
 const drawChart0 = drawChart;
 drawChart = function (p = '') { drawChart0(p); drawBalls(); };
+
+/* ---------- 슬기 지수 ---------- */
+const LEVELS = [[0, '🌱 새싹'], [20, '🏐 리시버'], [40, '🔥 열정 플레이어'], [60, '⚡ 에이스'], [80, '👑 슬기로운 배구인']];
+const SC_ICON = { visit: ['fa-door-open', '#E3ECFB', '#1F4FA8'], survey: ['fa-clipboard-list', '#FFE8E1', '#8A2E1A'], pref: ['fa-volleyball', '#E6F4FA', '#1D6F91'], vote: ['fa-check-to-slot', '#FFF1CC', '#7A5C00'], diary: ['fa-book', '#E3ECFB', '#1F4FA8'], video: ['fa-circle-play', '#FDE4E1', '#B3261E'], ai: ['fa-wand-magic-sparkles', '#EFEBFC', '#5B45C6'], notice: ['fa-bullhorn', '#FFF1CC', '#7A5C00'], review: ['fa-heart', '#FCE4EC', '#B4235A'], aftercare: ['fa-handshake-angle', '#E0F2EC', '#0F7A55'] };
+const SC_GO = { survey: 'survey', pref: 'daily', vote: 'daily', diary: 'diary', video: 'videos', ai: 'ai', notice: 'notices', review: 'review', aftercare: 'aftercare' };
+let score = null, scoreTimer = null;
+const levelOf = n => { let i = 0; LEVELS.forEach((l, k) => { if (n >= l[0]) i = k; }); return i; };
+function scoreSoon() { clearTimeout(scoreTimer); scoreTimer = setTimeout(refreshScore, 700); }
+async function refreshScore() {
+  const on = features.score && user && user.role !== 'instructor';
+  $('hScore').classList.toggle('hidden', !on); $('meScore').classList.toggle('hidden', !on);
+  if (!on) return;
+  const d = await api('score_get');
+  if (!d.ok || !d.score) return;
+  score = d.score;
+  const key = 'sv_score_' + user.id;
+  let prev = null; try { prev = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+  const now = { total: score.total, items: Object.fromEntries(score.items.map(i => [i.k, i.pts])) };
+  try { localStorage.setItem(key, JSON.stringify(now)); } catch {}
+  setScoreBadge(score.total, prev && prev.total !== score.total);
+  if (prev && score.total > prev.total) {
+    const gains = score.items.filter(i => i.pts > (prev.items?.[i.k] || 0)).map(i => `${i.label} +${i.pts - (prev.items?.[i.k] || 0)}`);
+    const up = levelOf(score.total) > levelOf(prev.total) ? LEVELS[levelOf(score.total)][1] : '';
+    scorePop(score.total - prev.total, gains, up);
+  }
+  if (shownView === 'score') drawScore();
+}
+function setScoreBadge(n, bump) {
+  $('hScoreN').textContent = n; $('meScore').textContent = n + '점';
+  if (bump) ['hScore', 'meScore'].forEach(id => { const el = $(id); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); });
+}
+function scorePop(n, gains, up) {
+  const el = $('spop');
+  el.innerHTML = `<span class="pl">+${n}</span><span class="tx"><b>${up ? `레벨 업! ${esc(up)}` : '슬기 지수가 올랐어요!'}</b>${esc(gains.join(' · '))}</span>`;
+  el.classList.add('on'); clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove('on'), 3200);
+  el.onclick = () => { el.classList.remove('on'); go('score'); };
+}
+$('hScore').onclick = () => go('score');
+async function loadScore() {
+  if (!score) $('scBody').innerHTML = '<div class="spin"></div>';
+  await refreshScore();
+  drawScore();
+}
+function drawScore() {
+  const box = $('scBody');
+  if (!score) { box.innerHTML = '<p class="empty">점수를 불러오지 못했어요.</p>'; return; }
+  const n = score.total, li = levelOf(n), next = LEVELS[li + 1];
+  const base = LEVELS[li][0], pct = next ? Math.min(100, (n - base) / (next[0] - base) * 100) : 100;
+  box.innerHTML = `<div class="sc-hero"><div style="font-size:13px;color:#C9D3E8;font-weight:700">나의 슬기 지수</div>
+      <div class="n">${n}<small>점</small></div><div class="lv">${esc(LEVELS[li][1])}</div>
+      <div class="nx">${next ? `다음 단계 <b style="color:#fff">${esc(next[1])}</b>까지 <b style="color:var(--yellow)">${next[0] - n}점</b>` : '최고 단계에 올랐어요! 정말 대단해요 🎉'}</div>
+      <div class="sc-bar"><i style="width:${pct}%"></i></div>
+      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}">${l[0]}</span>`).join('')}</div></div>
+    <p class="muted" style="margin:14px 2px 0">연수에 참여하며 활동할수록 점수가 쌓여요. 다른 사람과 비교하지 않고, 나의 성장만 보여 드려요.</p>
+    <div class="sc-list" id="scList"></div>`;
+  const list = $('scList');
+  score.items.forEach(it => {
+    const [ic, bg, fg] = SC_ICON[it.k] || ['fa-star', '#EEF1F6', '#5B6478'];
+    const full = it.max != null && it.max > 0 && it.pts >= it.max;
+    const el = document.createElement('div'); el.className = 'sc-it' + (SC_GO[it.k] && !full ? ' go' : '');
+    const cntTxt = it.n != null && it.k !== 'vote' ? `<small> · ${it.n}${it.k === 'visit' || it.k === 'diary' || it.k === 'ai' ? '일' : '개'}</small>` : '';
+    el.innerHTML = `<span class="ic" style="background:${bg};color:${fg}"><i class="fa-solid ${ic}"></i></span><b>${esc(it.label)}${full ? ' ✅' : ''}</b><span class="p">${it.pts}<small>${it.max != null ? ' / ' + it.max : '점'}</small></span>
+      <span class="r">${esc(it.rule)}${cntTxt}</span>${it.max ? `<span class="mb"><i style="width:${Math.min(100, it.pts / it.max * 100)}%"></i></span>` : ''}${SC_GO[it.k] && !full ? '<span class="gt">하러 가기 <i class="fa-solid fa-chevron-right" style="font-size:10px"></i></span>' : ''}`;
+    if (SC_GO[it.k] && !full) el.onclick = () => { if (SC_GO[it.k] === 'ai') location.href = 'ai.html'; else go(SC_GO[it.k]); };
+    list.append(el);
+  });
+}
 
 /* ---------- 시작 ---------- */
 if (localStorage.getItem('sv_token') && user) {
