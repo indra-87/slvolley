@@ -627,8 +627,9 @@ async function allRows(table: string, cols: string, ids: number[], col = "traine
 }
 const kstDate = (iso: string) => new Date(new Date(iso).getTime() + 9 * 36e5).toISOString().slice(0, 10);
 // 기수별로 따로 계산: 1기·2기를 모두 듣는 사람도 기수마다 별도 점수
-// 연수일에 묶인 항목(접속·투표·일기·AI)은 그 기수 날짜만, 시각이 있는 항목(영상·공지·후기·에프터서비스)은
-// 두 기수 사이 경계(앞 기수 마지막 연수일 끝)를 기준으로 나눔. 사전 설문·희망 포지션은 두 기수 모두 인정.
+// 연수일에 묶인 항목(접속·투표·일기·AI)은 그 기수 날짜만, 영상·연수 후기는 두 기수 사이 경계(앞 기수 마지막 연수일 끝)로 나눔
+// (후기는 처음 쓴 때 기수 + 다음 기수에 다시 고쳐 쓰면 그 기수도 인정).
+// 사전 설문·희망 포지션·공지 확인·에프터서비스 응답은 한 번 하면 두 기수 모두 인정.
 async function computeScores(ts: { id: number; batch: string }[]) {
   const ids = ts.map((t) => t.id);
   const out = new Map<number, Map<string, any>>();
@@ -638,7 +639,7 @@ async function computeScores(ts: { id: number; batch: string }[]) {
     allRows("sv_visits", "trainee_id,date", ids), allRows("sv_survey", "trainee_id", ids), allRows("sv_pos_pref", "trainee_id", ids),
     allRows("sv_part_votes", "trainee_id,day_id", ids), allRows("sv_diary", "trainee_id,date,content,attack,defense,setting", ids),
     allRows("sv_video_logs", "trainee_id,video_id,at", ids), allRows("vball_records", "trainee_id,created_at", ids),
-    allRows("sv_notice_reads", "trainee_id,notice_id,at", ids), allRows("sv_reviews", "trainee_id,updated_at", ids), allRows("sv_aftercare", "trainee_id,updated_at", ids),
+    allRows("sv_notice_reads", "trainee_id,notice_id,at", ids), allRows("sv_reviews", "trainee_id,created_at,updated_at", ids), allRows("sv_aftercare", "trainee_id,updated_at", ids),
   ]);
   const by = (rows: any[], id: number) => rows.filter((r) => r.trainee_id === id);
   const datesOf = (b: string) => [...new Set((days || []).filter((d: any) => d.batch === b).map((d: any) => d.date as string))].sort();
@@ -676,9 +677,9 @@ async function computeScores(ts: { id: number; batch: string }[]) {
       cnt.video = pts.video = new Set(by(vlogs, t.id).filter((v) => !v.at || inWin(v.at)).map((v) => v.video_id)).size; max.video = null;
       const aiDays = new Set(by(recs, t.id).map((r) => kstDate(r.created_at)).filter((d) => first && d >= first && d <= last));
       cnt.ai = aiDays.size; pts.ai = aiDays.size * 2; max.ai = dates.length * 2;
-      cnt.notice = pts.notice = new Set(by(reads, t.id).filter((r) => !r.at || inWin(r.at)).map((r) => r.notice_id)).size; max.notice = null;
-      pts.review = by(rv, t.id).some((r) => !r.updated_at || inWin(r.updated_at)) ? 5 : 0; max.review = 5;
-      pts.aftercare = by(ac, t.id).some((r) => !r.updated_at || inWin(r.updated_at)) ? 2 : 0; max.aftercare = 2;
+      cnt.notice = pts.notice = new Set(by(reads, t.id).map((r) => r.notice_id)).size; max.notice = null;
+      pts.review = by(rv, t.id).some((r) => (r.created_at && inWin(r.created_at)) || (r.updated_at && inWin(r.updated_at)) || (!r.created_at && !r.updated_at)) ? 5 : 0; max.review = 5;
+      pts.aftercare = by(ac, t.id).length ? 2 : 0; max.aftercare = 2;
       const items = SCORE_ITEMS.map(([k, label, rule]) => ({ k, label, rule, pts: pts[k] || 0, n: cnt[k] ?? null, max: max[k] ?? null }));
       res.set(g.b, { batch: g.b, total: items.reduce((a, b) => a + b.pts, 0), items, dates });
     });
