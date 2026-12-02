@@ -975,18 +975,21 @@ async function loadReviews() {
 const rFiltered = () => RV.filter(r => inB(r, $('rB').value) && (!$('rOnly').checked || r.consent) && (!$('rPicked').checked || r.picked));
 function renderReviews() {
   const list = rFiltered(), all = RV.filter(r => inB(r, $('rB').value));
-  $('rStats').innerHTML = [['후기', all.length + '편'], ['평균 만족도', all.length ? '★ ' + (all.reduce((a, r) => a + r.rating, 0) / all.length).toFixed(1) : '-'], ['홍보 동의', all.filter(r => r.consent).length + '편'], ['고른 후기', all.filter(r => r.picked).length + '편']]
+  // 기수별 만족도 비교 (전체 보기일 때)
+  const bs = [...new Set(RV.map(r => r.batch))].sort(ko);
+  const cmp = !$('rB').value && bs.length > 1 ? bs.map(b => { const x = RV.filter(r => r.batch === b); return [`${b} 만족도`, x.length ? `★ ${(x.reduce((a, r) => a + r.rating, 0) / x.length).toFixed(1)} · ${x.length}편` : '-']; }) : [];
+  $('rStats').innerHTML = [...cmp, ['후기', all.length + '편'], ['평균 만족도', all.length ? '★ ' + (all.reduce((a, r) => a + r.rating, 0) / all.length).toFixed(1) : '-'], ['홍보 동의', all.filter(r => r.consent).length + '편'], ['고른 후기', all.filter(r => r.picked).length + '편']]
     .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
   const box = $('rList'); box.innerHTML = list.length ? '' : '<div class="card hint">아직 후기가 없어요. [기수별 기능]에서 연수 후기를 열어 주세요.</div>';
   list.forEach(r => {
     const c = document.createElement('div'); c.className = 'card';
-    c.innerHTML = `<div class="row" style="justify-content:space-between"><div class="row"><b>${esc(r.name)}</b><span class="chip">${esc(bt(r))}</span><span style="color:#F5A623;letter-spacing:1px">${'★'.repeat(r.rating)}<span style="color:#D5DAE3">${'★'.repeat(5 - r.rating)}</span></span>
+    c.innerHTML = `<div class="row" style="justify-content:space-between"><div class="row"><b>${esc(r.name)}</b><span class="chip">${esc(r.batch)} 후기</span>${String(r.tbatch || '').includes(',') ? `<span class="hint" style="margin:0">(${esc(bt(r.tbatch))} 수강)</span>` : ''}<span style="color:#F5A623;letter-spacing:1px">${'★'.repeat(r.rating)}<span style="color:#D5DAE3">${'★'.repeat(5 - r.rating)}</span></span>
       ${r.consent ? `<span class="chip ok">홍보 동의 · ${esc(showName(r))}</span>` : '<span class="chip no">홍보 비동의</span>'}</div>
       <button class="btn ${r.picked ? 'p' : 'g'} sm">${r.picked ? '⭐ 고름' : '☆ 고르기'}</button></div>
       ${r.best ? `<p style="font-weight:800;margin:10px 0 0">“${esc(r.best)}”</p>` : ''}
       <p style="white-space:pre-wrap;margin:8px 0 0;line-height:1.7">${esc(r.content)}</p>
       <div class="hint" style="margin:8px 0 0">${new Date(r.updated_at).toLocaleString('ko-KR')}</div>`;
-    c.querySelector('button').onclick = async () => { r.picked = !r.picked; await api('admin_review_pick', { trainee_id: r.trainee_id, picked: r.picked }); renderReviews(); };
+    c.querySelector('button').onclick = async () => { r.picked = !r.picked; await api('admin_review_pick', { trainee_id: r.trainee_id, batch: r.batch, picked: r.picked }); renderReviews(); };
     box.append(c);
   });
 }

@@ -119,10 +119,21 @@ async function surveyDone(id: number | null) {
   const { count } = await db.from("sv_survey").select("trainee_id", { count: "exact", head: true }).eq("trainee_id", id);
   return (count || 0) > 0;
 }
-async function flags(id: number | null) {
-  if (!id) return { survey_done: false, diary_today: false, review_done: false, aftercare_done: false };
-  const c = async (t: string, f: (q: any) => any) => { const { count } = await f(db.from(t).select("trainee_id", { count: "exact", head: true }).eq("trainee_id", id)); return (count || 0) > 0; };
-  const [a, b, r, ac] = await Promise.all([c("sv_survey", (q) => q), c("sv_diary", (q) => q.eq("date", today())), c("sv_reviews", (q) => q), c("sv_aftercare", (q) => q)]);
+// 지금 진행 중이거나 다가오는 기수 (1기·2기 모두 듣는 사람용). 모두 끝났으면 마지막 기수
+async function batchInfo(t: Trainee) {
+  const mine = batchesOf(t.batch);
+  const { data } = await db.from("sv_days").select("batch,date").in("batch", mine);
+  const list = mine.map((b) => { const ds = (data || []).filter((d: any) => d.batch === b).map((d: any) => d.date as string).sort(); return { batch: b, from: ds[0] || null, to: ds[ds.length - 1] || null }; })
+    .sort((x, y) => (x.from || "9") < (y.from || "9") ? -1 : 1);
+  const cur = list.find((g) => g.to && g.to >= today()) || [...list].reverse().find((g) => g.to) || list[0];
+  return { list, current: cur.batch };
+}
+async function flags(t: Trainee | null) {
+  if (!t) return { survey_done: false, diary_today: false, review_done: false, aftercare_done: false };
+  const id = t.id;
+  const c = async (tb: string, f: (q: any) => any) => { const { count } = await f(db.from(tb).select("trainee_id", { count: "exact", head: true }).eq("trainee_id", id)); return (count || 0) > 0; };
+  const cur = t.batch === INSTRUCTOR ? null : (await batchInfo(t)).current;
+  const [a, b, r, ac] = await Promise.all([c("sv_survey", (q) => q), c("sv_diary", (q) => q.eq("date", today())), c("sv_reviews", (q) => cur ? q.eq("batch", cur) : q), c("sv_aftercare", (q) => q)]);
   return { survey_done: a, diary_today: b, review_done: r, aftercare_done: ac };
 }
 async function notice() {
@@ -146,7 +157,7 @@ async function login(b: any) {
   await logVisit(t);
   const u = pub(t);
   const token = await issue({ r: u.role === "instructor" ? "i" : "t", id: t.id, n: t.name }, USER_HOURS);
-  return json({ ok: true, token, user: u, features: await featureMap(t, u.role), notice: await notice(), ...(await flags(t.id)) });
+  return json({ ok: true, token, user: u, features: await featureMap(t, u.role), notice: await notice(), ...(await flags(t)) });
 }
 
 async function adminLogin(b: any) {
@@ -455,14 +466,22 @@ async function adminDiary() {
 }
 
 /* ---------------- 연수 후기 ---------------- */
+async function reviewGet(me: Trainee, b: any) {
+  const info = await batchInfo(me);
+  const batch = info.list.some((g) => g.batch === b.batch) ? String(b.batch) : info.current;
+  const { data } = await db.from("sv_reviews").select("*").eq("trainee_id", me.id);
+  return json({ ok: true, batch, current: info.current, batches: info.list, review: (data || []).find((r: any) => r.batch === batch) || null, written: (data || []).map((r: any) => r.batch) });
+}
 async function reviewSave(me: Trainee, b: any) {
+  const info = await batchInfo(me);
+  const batch = info.list.some((g) => g.batch === b.batch) ? String(b.batch) : info.current;
   const content = str(b.content, 3000);
   const rating = Math.round(Number(b.rating));
   if (!(rating >= 1 && rating <= 5)) return fail("별점을 골라 주세요.");
   if (content.length < 10) return fail("후기를 조금 더 적어 주세요. (10자 이상)");
   const name_mode = ["name", "initial", "anon"].includes(b.name_mode) ? b.name_mode : "initial";
-  const row = { trainee_id: me.id, rating, content, best: str(b.best, 200) || null, name_mode, consent: b.consent === true, updated_at: new Date().toISOString() };
-  const { error } = await db.from("sv_reviews").upsert(row);
+  const row = { trainee_id: me.id, batch, rating, content, best: str(b.best, 200) || null, name_mode, consent: b.consent === true, updated_at: new Date().toISOString() };
+  const { error } = await db.from("sv_reviews").upsert(row, { onConflict: "trainee_id,batch" });
   return error ? fail("저장하지 못했어요.", 500) : json({ ok: true, review: row });
 }
 async function adminReviews() {
@@ -471,7 +490,8 @@ async function adminReviews() {
     db.from("vball_trainees").select("id,name,batch"),
   ]);
   const by = new Map((t || []).map((x: any) => [x.id, x]));
-  return json({ ok: true, reviews: (r || []).map((x: any) => ({ ...x, name: by.get(x.trainee_id)?.name || "(삭제된 계정)", batch: by.get(x.trainee_id)?.batch || "" })) });
+  // batch = 후기를 쓴 기수, tbatch = 그 사람이 등록된 기수
+  return json({ ok: true, reviews: (r || []).map((x: any) => ({ ...x, name: by.get(x.trainee_id)?.name || "(삭제된 계정)", tbatch: by.get(x.trainee_id)?.batch || "" })) });
 }
 
 /* ---------------- 연수일: 선택 파트 투표 · 희망 포지션 · 배정 ---------------- */
@@ -627,8 +647,8 @@ async function allRows(table: string, cols: string, ids: number[], col = "traine
 }
 const kstDate = (iso: string) => new Date(new Date(iso).getTime() + 9 * 36e5).toISOString().slice(0, 10);
 // 기수별로 따로 계산: 1기·2기를 모두 듣는 사람도 기수마다 별도 점수
-// 연수일에 묶인 항목(접속·투표·일기·AI)은 그 기수 날짜만, 영상·연수 후기는 두 기수 사이 경계(앞 기수 마지막 연수일 끝)로 나눔
-// (후기는 처음 쓴 때 기수 + 다음 기수에 다시 고쳐 쓰면 그 기수도 인정).
+// 연수일에 묶인 항목(접속·투표·일기·AI)은 그 기수 날짜만, 영상은 두 기수 사이 경계(앞 기수 마지막 연수일 끝)로 나눔
+// (연수 후기는 기수별로 따로 쓰므로 그 기수 후기가 있으면 인정).
 // 사전 설문·희망 포지션·공지 확인·에프터서비스 응답은 한 번 하면 두 기수 모두 인정.
 async function computeScores(ts: { id: number; batch: string }[]) {
   const ids = ts.map((t) => t.id);
@@ -639,7 +659,7 @@ async function computeScores(ts: { id: number; batch: string }[]) {
     allRows("sv_visits", "trainee_id,date", ids), allRows("sv_survey", "trainee_id", ids), allRows("sv_pos_pref", "trainee_id", ids),
     allRows("sv_part_votes", "trainee_id,day_id", ids), allRows("sv_diary", "trainee_id,date,content,attack,defense,setting", ids),
     allRows("sv_video_logs", "trainee_id,video_id,at", ids), allRows("vball_records", "trainee_id,created_at", ids),
-    allRows("sv_notice_reads", "trainee_id,notice_id,at", ids), allRows("sv_reviews", "trainee_id,created_at,updated_at", ids), allRows("sv_aftercare", "trainee_id,updated_at", ids),
+    allRows("sv_notice_reads", "trainee_id,notice_id,at", ids), allRows("sv_reviews", "trainee_id,batch", ids), allRows("sv_aftercare", "trainee_id,updated_at", ids),
   ]);
   const by = (rows: any[], id: number) => rows.filter((r) => r.trainee_id === id);
   const datesOf = (b: string) => [...new Set((days || []).filter((d: any) => d.batch === b).map((d: any) => d.date as string))].sort();
@@ -678,7 +698,7 @@ async function computeScores(ts: { id: number; batch: string }[]) {
       const aiDays = new Set(by(recs, t.id).map((r) => kstDate(r.created_at)).filter((d) => first && d >= first && d <= last));
       cnt.ai = aiDays.size; pts.ai = aiDays.size * 2; max.ai = dates.length * 2;
       cnt.notice = pts.notice = new Set(by(reads, t.id).map((r) => r.notice_id)).size; max.notice = null;
-      pts.review = by(rv, t.id).some((r) => (r.created_at && inWin(r.created_at)) || (r.updated_at && inWin(r.updated_at)) || (!r.created_at && !r.updated_at)) ? 5 : 0; max.review = 5;
+      pts.review = by(rv, t.id).some((r) => r.batch === g.b) ? 5 : 0; max.review = 5;
       pts.aftercare = by(ac, t.id).length ? 2 : 0; max.aftercare = 2;
       const items = SCORE_ITEMS.map(([k, label, rule]) => ({ k, label, rule, pts: pts[k] || 0, n: cnt[k] ?? null, max: max[k] ?? null }));
       res.set(g.b, { batch: g.b, total: items.reduce((a, b) => a + b.pts, 0), items, dates });
@@ -730,7 +750,7 @@ Deno.serve(async (req) => {
     const need = (k: keyof typeof feats) => feats[k] || s.role !== "trainee" ? null : fail("지금은 열려 있지 않은 기능이에요.", 403);
 
     if (a === "me") await logVisit(s.trainee);
-    if (a === "me") return json({ ok: true, user: s.trainee ? pub(s.trainee) : { id: null, name: "관리자", batch: "", role: "admin" }, features: feats, notice: await notice(), ...(await flags(s.trainee?.id ?? null)) });
+    if (a === "me") return json({ ok: true, user: s.trainee ? pub(s.trainee) : { id: null, name: "관리자", batch: "", role: "admin" }, features: feats, notice: await notice(), ...(await flags(s.trainee)) });
     if (a === "survey_get") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("survey") || await surveyGet(s.trainee); }
     if (a === "survey_save") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("survey") || await surveySave(s.trainee, b); }
     if (a === "videos") return need("videos") || await videosList(s.role === "trainee" ? s.trainee!.batch : null);
@@ -760,11 +780,7 @@ Deno.serve(async (req) => {
     }
     if (s.trainee && a === "aftercare_save") return need("aftercare") || await aftercareSave(s.trainee, b);
     if (a === "score_get") { if (!s.trainee || s.role !== "trainee") return json({ ok: true, score: null }); return need("score") || await scoreGet(s.trainee); }
-    if (s.trainee && a === "review_get") {
-      const blocked = need("review"); if (blocked) return blocked;
-      const { data } = await db.from("sv_reviews").select("*").eq("trainee_id", s.trainee.id).maybeSingle();
-      return json({ ok: true, review: data || null });
-    }
+    if (s.trainee && a === "review_get") return need("review") || await reviewGet(s.trainee, b);
     if (s.trainee && a === "review_save") return need("review") || await reviewSave(s.trainee, b);
     if (a === "video_log") {
       await db.from("sv_video_logs").insert({ trainee_id: s.trainee?.id ?? null, name: s.tok.n, video_id: str(b.video_id, 20) });
@@ -806,7 +822,7 @@ Deno.serve(async (req) => {
       if (a === "admin_notice_delete") { await db.from("sv_notices").delete().eq("id", Number(b.id)); return json({ ok: true }); }
       if (a === "admin_diary") return await adminDiary();
       if (a === "admin_reviews") return await adminReviews();
-      if (a === "admin_review_pick") { await db.from("sv_reviews").update({ picked: b.picked === true }).eq("trainee_id", Number(b.trainee_id)); return json({ ok: true }); }
+      if (a === "admin_review_pick") { let q = db.from("sv_reviews").update({ picked: b.picked === true }).eq("trainee_id", Number(b.trainee_id)); if (b.batch) q = q.eq("batch", str(b.batch, 20)); await q; return json({ ok: true }); }
       if (a === "admin_notice") {
         await db.from("sv_config").upsert({ key: "notice", value: str(b.text, 300) });
         return json({ ok: true });

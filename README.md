@@ -32,7 +32,8 @@ supabase/
   migrations/003_daily_lineup_aftercare.sql 연수 일정·파트 투표·희망 포지션·배정·에프터서비스
   migrations/004_pos_pref.sql       미리 저장해 두는 희망 포지션(순위)
   migrations/005_score.sql          슬기 지수: 접속 기록, 결과 확정
-  migrations/006_review_created_at.sql  연수 후기 처음 쓴 시각(기수별 점수 구분)
+  migrations/006_review_created_at.sql  연수 후기 처음 쓴 시각
+  migrations/007_review_per_batch.sql   연수 후기를 기수별로 따로 저장
 manifest.webmanifest  홈 화면에 추가할 때 앱 이름·아이콘
 ```
 

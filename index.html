@@ -667,7 +667,8 @@ header .me .sjm{background:var(--yellow);color:var(--navy);border-radius:999px;p
 
   <!-- 연수 후기 -->
   <main class="wrap narrow hidden" data-view="review">
-    <p class="muted" style="margin:2px 2px 14px">연수는 어떠셨나요? 남겨 주신 후기는 강사들이 다음 연수를 준비할 때 소중히 읽어요.</p>
+    <div class="chips hidden" id="rTabs" style="margin:0 0 10px"></div>
+    <p class="muted" style="margin:2px 2px 14px" id="rIntro">연수는 어떠셨나요? 남겨 주신 후기는 강사들이 다음 연수를 준비할 때 소중히 읽어요.</p>
     <div class="card" style="margin-bottom:12px">
       <p class="q">1) 연수 만족도</p>
       <div class="stars" id="stars"></div>
@@ -1275,17 +1276,25 @@ $('recSheet').onclick = e => { if (e.target.id === 'recSheet') $('recSheet').cla
 /* ---------- 연수 후기 ---------- */
 let rRating = 0;
 function drawStars() { $('stars').innerHTML = ''; for (let i = 1; i <= 5; i++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '★'; b.className = i <= rRating ? 'on' : ''; b.setAttribute('aria-label', i + '점'); b.onclick = () => { rRating = i; drawStars(); }; $('stars').append(b); } }
-async function loadReview() {
+// 1기·2기를 모두 듣는 사람은 기수마다 후기를 따로 써요
+let rBatch = null;
+async function loadReview(b) {
   const n = user.name;
-  $('rnFull').textContent = `(${n})`; $('rnInit').textContent = `(${n.charAt(0)}OO 선생님)`; $('rnAnon').textContent = `(${btxt(user.batch)} 연수생)`;
-  const d = await api('review_get');
+  const d = await api('review_get', b ? { batch: b } : {});
   if (!d.ok) return toast(d.message);
+  rBatch = d.batch;
+  const multi = (d.batches || []).length > 1, md2 = x => x ? `${+x.slice(5, 7)}/${+x.slice(8)}` : '';
+  $('rTabs').classList.toggle('hidden', !multi);
+  $('rTabs').innerHTML = multi ? d.batches.map(g => `<button type="button" class="chipb${g.batch === rBatch ? ' on' : ''}" data-b="${esc(g.batch)}">${esc(g.batch)} 후기${g.from ? ` <span style="font-weight:500">${md2(g.from)}~${md2(g.to)}</span>` : ''}${(d.written || []).includes(g.batch) ? ' ✅' : ''}</button>`).join('') : '';
+  $('rTabs').querySelectorAll('button').forEach(x => x.onclick = () => loadReview(x.dataset.b));
+  $('rIntro').innerHTML = (multi ? `<b>${esc(rBatch)} 연수</b>는 어떠셨나요? 1기·2기 후기는 따로 저장돼요. ` : '연수는 어떠셨나요? ') + '남겨 주신 후기는 강사들이 다음 연수를 준비할 때 소중히 읽어요.';
+  $('rnFull').textContent = `(${n})`; $('rnInit').textContent = `(${n.charAt(0)}OO 선생님)`; $('rnAnon').textContent = `(${rBatch} 연수생)`;
   const r = d.review;
   rRating = r?.rating || 0; drawStars();
   $('rBest').value = r?.best || ''; $('rText').value = r?.content || ''; $('rConsent').checked = !!r?.consent;
   document.querySelector(`input[name=rName][value=${r?.name_mode || 'initial'}]`).checked = true;
   $('rNameBox').style.opacity = $('rConsent').checked ? 1 : .45;
-  reviewDone = !!r;
+  if (rBatch === d.current) reviewDone = !!r;
   $('rSave').textContent = r ? '후기 수정하기' : '후기 남기기';
   $('rSaved').textContent = r ? '마지막 저장: ' + new Date(r.updated_at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 }
@@ -1293,7 +1302,7 @@ $('rConsent').onchange = () => $('rNameBox').style.opacity = $('rConsent').check
 $('rSave').onclick = async () => {
   if (!rRating) return toast('만족도 별점을 골라 주세요.');
   $('rSave').disabled = true;
-  const d = await api('review_save', { rating: rRating, best: $('rBest').value, content: $('rText').value, consent: $('rConsent').checked, name_mode: document.querySelector('input[name=rName]:checked').value });
+  const d = await api('review_save', { batch: rBatch, rating: rRating, best: $('rBest').value, content: $('rText').value, consent: $('rConsent').checked, name_mode: document.querySelector('input[name=rName]:checked').value });
   $('rSave').disabled = false;
   if (!d.ok) return toast(d.message);
   reviewDone = true; renderTiles(); go('home');
