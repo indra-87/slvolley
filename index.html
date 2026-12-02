@@ -105,6 +105,9 @@ header .me .av{width:28px;height:28px;border-radius:50%;background:var(--yellow)
 .ncard-home .it b{display:block;font-size:15px;margin:4px 0 2px}
 .ncard-home .it p{margin:0;color:var(--body);font-size:13.5px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ncard-home .none{padding:16px 0;color:var(--dim);font-size:13.5px}
+.ncard-home.prog .hd{background:var(--navy);color:#fff}
+.ncard-home.prog .hd span{color:var(--yellow);font-size:13px;font-weight:700}
+.ncard-home.prog .it p{-webkit-line-clamp:unset;display:block}
 .sec-t{display:flex;justify-content:space-between;align-items:baseline;margin:0 2px 10px}
 .sec-t b{font-size:16px}
 .tiles{display:grid;background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
@@ -351,7 +354,8 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
 .balls .bh b{font-size:16px}
 .basket{display:flex;gap:6px;justify-content:space-between;margin-top:12px;background:linear-gradient(180deg,#FFF8E1,#FFEFC2);border:2px solid #F3DC9E;border-radius:16px;padding:12px 10px 8px}
 .slot{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
-.ball{width:44px;height:44px}
+.slot small{overflow:hidden;text-overflow:clip;max-width:100%}
+.ball{width:44px;max-width:100%}
 .ball.pop{animation:pop .5s ease}
 @keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
 .slot small{font-size:11px;color:var(--dim);font-weight:700;white-space:nowrap}
@@ -493,9 +497,9 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
       </div>
       <div class="notice hidden" id="notice"><i class="fa-solid fa-bullhorn" style="margin-top:3px"></i><span id="noticeText"></span></div>
       <div class="hcol hl">
-      <section class="ncard-home" aria-labelledby="hnT">
-        <div class="hd"><b id="hnT"><i class="fa-solid fa-bullhorn"></i>공지사항</b><button type="button" id="hnAll">전체 보기 <i class="fa-solid fa-chevron-right"></i></button></div>
-        <div class="bd" id="hnList"><div class="none">아직 올라온 글이 없어요.</div></div>
+      <section class="ncard-home prog hidden" id="hProg" aria-labelledby="hpT">
+        <div class="hd"><b id="hpT"><i class="fa-solid fa-calendar-day"></i>오늘의 연수 프로그램</b><span id="hpDate"></span></div>
+        <div class="bd" id="hpList"></div>
       </section>
       <section class="hs hidden" id="hSurvey" aria-label="연수 사전 설문"></section>
       <section class="hv hidden" id="hVote" aria-labelledby="hvT"></section>
@@ -511,6 +515,10 @@ textarea.field{min-height:110px;resize:vertical;font-size:15px;line-height:1.6}
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:16px">나의 점수 변화</b><span class="muted" id="hchSum"></span></div>
         <div class="legend" id="hchLegend"></div>
         <div class="chart" id="hchart"></div>
+      </section>
+      <section class="ncard-home" aria-labelledby="hnT">
+        <div class="hd"><b id="hnT"><i class="fa-solid fa-bullhorn"></i>공지사항</b><button type="button" id="hnAll">전체 보기 <i class="fa-solid fa-chevron-right"></i></button></div>
+        <div class="bd" id="hnList"><div class="none">아직 올라온 글이 없어요.</div></div>
       </section>
       </div>
     </div>
@@ -992,9 +1000,18 @@ async function fetchNotices() { const d = await api('notices'); if (d.ok) notice
 async function loadHomeNotices() {
   await fetchNotices();
   const t = todayKST();
+  // 오늘 날짜의 연수 프로그램은 홈 맨 위 카드에, 나머지는 아래 공지사항 카드에
   const prog = notices.filter(n => n.kind === 'program' && n.date === t);
-  const rest = notices.filter(n => !prog.includes(n));
-  const list = [...prog, ...rest].slice(0, 3);
+  const pbox = $('hpList'); pbox.innerHTML = '';
+  $('hProg').classList.toggle('hidden', !prog.length);
+  $('hpDate').textContent = prog.length ? fmtD(t) : '';
+  prog.forEach(n => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
+    b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}`;
+    b.onclick = () => { openId = n.id; go('notices'); };
+    pbox.append(b);
+  });
+  const list = notices.filter(n => !prog.includes(n)).slice(0, 3);
   const box = $('hnList'); box.innerHTML = '';
   if (!list.length) box.innerHTML = '<div class="none">아직 올라온 글이 없어요.</div>';
   list.forEach(n => {
@@ -1417,8 +1434,8 @@ function drawHomeVote() {
 }
 
 /* 배구공 모으기: 일기 점수(공격·수비·세트) 모두 → 반 개, 일기 글(10자 이상)까지 → 한 개 */
-const BALL_SVG = (on, sz) => `<svg width="${sz}" height="${sz}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" fill="${on ? '#F8BE34' : '#E6EAF1'}" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5"/><g fill="none" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5" stroke-linecap="round"><path d="M50 50C50 30 62 15 82 12"/><path d="M38 7C30 27 35 44 50 50"/><path d="M50 50C32 60 22 76 25 92"/><path d="M7 60C22 50 38 47 50 50"/><path d="M50 50C70 60 86 58 95 45"/><path d="M78 89C74 70 64 57 50 50"/></g></svg>`;
-const ballHtml = (f, sz) => `<span class="bwrap" style="position:relative;display:inline-block;width:${sz}px;height:${sz}px;vertical-align:middle">${BALL_SVG(false, sz)}<span style="position:absolute;left:0;top:0;bottom:0;width:${f * 100}%;overflow:hidden">${BALL_SVG(true, sz)}</span></span>`;
+const BALL_SVG = (on, sz) => `<svg width="100%" height="100%" style="display:block;width:${sz}px;max-width:100%;aspect-ratio:1/1;height:auto" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" fill="${on ? '#F8BE34' : '#E6EAF1'}" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5"/><g fill="none" stroke="${on ? '#0B2A5E' : '#C9D1DE'}" stroke-width="5" stroke-linecap="round"><path d="M50 50C50 30 62 15 82 12"/><path d="M38 7C30 27 35 44 50 50"/><path d="M50 50C32 60 22 76 25 92"/><path d="M7 60C22 50 38 47 50 50"/><path d="M50 50C70 60 86 58 95 45"/><path d="M78 89C74 70 64 57 50 50"/></g></svg>`;
+const ballHtml = (f, sz) => `<span class="bwrap" style="position:relative;display:inline-block;width:${sz}px;max-width:100%;vertical-align:middle">${BALL_SVG(false, sz)}<span style="position:absolute;inset:0;clip-path:inset(0 ${100 - f * 100}% 0 0)">${BALL_SVG(true, sz)}</span></span>`;
 const DIARY_MIN = 10;
 function ballFill(date) {
   const e = (typeof diary !== 'undefined' ? diary : []).find(x => x.date === date); if (!e) return 0;
