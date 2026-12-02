@@ -870,12 +870,16 @@ $('hnAll').onclick = () => go('notices');
 
 /* ---------- 화면 전환 (#survey, #videos) ---------- */
 const curView = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'home'; };
-function go(v) { location.hash = v === 'home' ? '' : v; if (v === 'home') route(); }
+const CLOSED_MSG = '아직 열리지 않은 기능이에요. 열리면 바로 이용할 수 있어요!';
+function go(v) {
+  if (v !== 'home' && VIEWS[v] && user && !allowed(v)) return toast(CLOSED_MSG);
+  location.hash = v === 'home' ? '' : v; if (v === 'home') route();
+}
 window.addEventListener('hashchange', route);
 function route() {
   if (!user) return;
   let v = curView();
-  if (!allowed(v)) v = 'home';
+  if (!allowed(v)) { if (VIEWS[v]) toast(CLOSED_MSG); v = 'home'; history.replaceState(null, '', location.pathname); }
   shownView = v;
   document.querySelectorAll('main[data-view]').forEach(m => m.classList.toggle('hidden', m.dataset.view !== v));
   $('ttl').querySelector('span').textContent = VIEWS[v];
@@ -1780,11 +1784,12 @@ function drawScore() {
   score.items.forEach(it => {
     const [ic, bg, fg] = SC_ICON[it.k] || ['fa-star', '#EEF1F6', '#5B6478'];
     const full = it.max != null && it.max > 0 && it.pts >= it.max;
-    const el = document.createElement('div'); el.className = 'sc-it' + (SC_GO[it.k] && !full ? ' go' : '');
+    const dest = SC_GO[it.k], open = !dest || (dest === 'ai' ? features.ai : allowed(dest));
+    const el = document.createElement('div'); el.className = 'sc-it' + (dest && !full ? ' go' : '');
     const cntTxt = it.n != null && it.k !== 'vote' ? `<small> · ${it.n}${it.k === 'visit' || it.k === 'diary' || it.k === 'ai' ? '일' : '개'}</small>` : '';
     el.innerHTML = `<span class="ic" style="background:${bg};color:${fg}"><i class="fa-solid ${ic}"></i></span><b>${esc(it.label)}${full ? ' ✅' : ''}</b><span class="p">${it.pts}<small>${it.max != null ? ' / ' + it.max : '점'}</small></span>
-      <span class="r">${esc(it.rule)}${cntTxt}</span>${it.max ? `<span class="mb"><i style="width:${Math.min(100, it.pts / it.max * 100)}%"></i></span>` : ''}${SC_GO[it.k] && !full ? '<span class="gt">하러 가기 <i class="fa-solid fa-chevron-right" style="font-size:10px"></i></span>' : ''}`;
-    if (SC_GO[it.k] && !full) el.onclick = () => { if (SC_GO[it.k] === 'ai') location.href = 'ai.html'; else go(SC_GO[it.k]); };
+      <span class="r">${esc(it.rule)}${cntTxt}</span>${it.max ? `<span class="mb"><i style="width:${Math.min(100, it.pts / it.max * 100)}%"></i></span>` : ''}${dest && !full ? (open ? '<span class="gt">하러 가기 <i class="fa-solid fa-chevron-right" style="font-size:10px"></i></span>' : '<span class="gt" style="color:var(--dim)"><i class="fa-solid fa-lock" style="font-size:10px"></i> 아직 열리지 않았어요</span>') : ''}`;
+    if (dest && !full) el.onclick = () => { if (!open) return toast(CLOSED_MSG); if (dest === 'ai') location.href = 'ai.html'; else go(dest); };
     list.append(el);
   });
 }
