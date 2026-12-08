@@ -1056,11 +1056,18 @@ async function fetchNotices() { const d = await api('notices'); if (d.ok) notice
 async function loadHomeNotices() {
   await fetchNotices();
   const t = todayKST();
-  // 오늘 날짜의 연수 프로그램은 홈 맨 위 카드에, 나머지는 아래 공지사항 카드에
-  const prog = notices.filter(n => n.kind === 'program' && n.date === t);
+  // 연수 프로그램은 홈 맨 위 카드에, 나머지는 아래 공지사항 카드에
+  // 오후 5시(KST) 전에는 오늘 프로그램, 5시부터는 미리 올라온 다음 연수일 프로그램을 보여 줌 (없으면 오늘 것 유지)
+  const evening = new Date(Date.now() + 9 * 36e5).getUTCHours() >= 17;
+  const progDates = [...new Set(notices.filter(n => n.kind === 'program' && n.date).map(n => n.date))].sort();
+  const nextD = evening ? progDates.find(d => d > t) : null;
+  const pd = nextD || t;
+  const tmr = new Date(new Date(t + 'T00:00:00Z').getTime() + 864e5).toISOString().slice(0, 10);
+  const prog = notices.filter(n => n.kind === 'program' && n.date === pd);
   const pbox = $('hpList'); pbox.innerHTML = '';
   $('hProg').classList.toggle('hidden', !prog.length);
-  $('hpDate').textContent = prog.length ? fmtD(t) : '';
+  $('hpT').innerHTML = `<i class="fa-solid fa-calendar-day"></i>${pd === t ? '오늘의' : pd === tmr ? '내일의' : '다음'} 연수 프로그램`;
+  $('hpDate').textContent = prog.length ? fmtD(pd) : '';
   prog.forEach(n => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
     b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}`;
@@ -1746,8 +1753,8 @@ const drawChart0 = drawChart;
 drawChart = function (p = '') { drawChart0(p); drawBalls(); };
 
 /* ---------- 슬기 지수 ---------- */
-const LEVELS = [[0, '🌱 새싹'], [10, '🏐 루키'], [25, '🔥 열정 플레이어'], [50, '⚡ 에이스'], [90, '👑 슬기로운 배구인']];
-const SC_TOP = 100; // 막대 눈금 끝
+const LEVELS = [[0, '🌱 새싹'], [20, '🏐 루키'], [40, '🔥 열정 플레이어'], [60, '⚡ 에이스'], [80, '👑 슬기로운 배구인']];
+const SC_TOP = 80; // 막대 눈금 끝
 const SC_ICON = { visit: ['fa-door-open', '#E3ECFB', '#1F4FA8'], survey: ['fa-clipboard-list', '#FFE8E1', '#8A2E1A'], pref: ['fa-volleyball', '#E6F4FA', '#1D6F91'], vote: ['fa-check-to-slot', '#FFF1CC', '#7A5C00'], diary: ['fa-book', '#E3ECFB', '#1F4FA8'], video: ['fa-circle-play', '#FDE4E1', '#B3261E'], ai: ['fa-wand-magic-sparkles', '#EFEBFC', '#5B45C6'], notice: ['fa-bullhorn', '#FFF1CC', '#7A5C00'], review: ['fa-heart', '#FCE4EC', '#B4235A'], aftercare: ['fa-handshake-angle', '#E0F2EC', '#0F7A55'] };
 const SC_GO = { survey: 'survey', pref: 'daily', vote: 'daily', diary: 'diary', video: 'videos', ai: 'ai', notice: 'notices', review: 'review', aftercare: 'aftercare' };
 let score = null, scoreAll = [], scoreTab = null, scoreTimer = null, scoreStats = null;
@@ -1803,7 +1810,7 @@ function drawScore() {
       <div class="n">${n}<small>점</small></div><div class="lv">${esc(LEVELS[li][1])}</div>
       <div class="nx">${next ? `다음 단계 <b style="color:#fff">${esc(next[1])}</b>까지 <b style="color:var(--yellow)">${next[0] - n}점</b>` : '최고 단계에 올랐어요! 정말 대단해요 🎉'}</div>
       <div class="sc-bar"><i style="width:${pct}%"></i></div>
-      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}" style="left:${l[0] / SC_TOP * 100}%">${l[0]}</span>`).join('')}<span style="left:100%">${SC_TOP}</span></div>
+      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}" style="left:${l[0] / SC_TOP * 100}%">${l[0]}</span>`).join('')}${LEVELS[LEVELS.length - 1][0] < SC_TOP ? `<span style="left:100%">${SC_TOP}</span>` : ''}</div>
       ${scoreStats?.[sc.batch] ? `<div class="sc-cmp" aria-label="우리 기수 점수"><div><span>나</span><b>${n}점</b></div><div><span>${esc(sc.batch)} 평균</span><b>${scoreStats[sc.batch].avg}점</b></div><div><span>${esc(sc.batch)} 최고</span><b>${scoreStats[sc.batch].max}점</b></div></div>` : ''}</div>
     <p class="muted" style="margin:14px 2px 0">연수에 참여하며 활동할수록 점수가 쌓여요. 다른 사람과 비교하지 않고, 나의 성장만 보여 드려요.${multi ? ' 기수마다 점수를 따로 모아요.' : ''}</p>
     <div class="sc-list" id="scList"></div>`;
@@ -1814,7 +1821,7 @@ function drawScore() {
     const full = it.max != null && it.max > 0 && it.pts >= it.max;
     const dest = SC_GO[it.k], open = !dest || (dest === 'ai' ? features.ai : allowed(dest));
     const el = document.createElement('div'); el.className = 'sc-it' + (dest && !full ? ' go' : '');
-    const cntTxt = it.n != null && it.k !== 'vote' ? `<small> · ${it.n}${it.k === 'visit' || it.k === 'diary' || it.k === 'ai' ? '일' : '개'}</small>` : '';
+    const cntTxt = it.n != null && it.k !== 'vote' ? `<small> · ${it.n}${it.k === 'visit' || it.k === 'diary' || it.k === 'ai' || it.k === 'video' ? '일' : '개'}</small>` : '';
     el.innerHTML = `<span class="ic" style="background:${bg};color:${fg}"><i class="fa-solid ${ic}"></i></span><b>${esc(it.label)}${full ? ' ✅' : ''}</b><span class="p">${it.pts}<small>${it.max != null ? ' / ' + it.max : '점'}</small></span>
       <span class="r">${esc(it.rule)}${cntTxt}</span>${it.max ? `<span class="mb"><i style="width:${Math.min(100, it.pts / it.max * 100)}%"></i></span>` : ''}${dest && !full ? (open ? '<span class="gt">하러 가기 <i class="fa-solid fa-chevron-right" style="font-size:10px"></i></span>' : '<span class="gt" style="color:var(--dim)"><i class="fa-solid fa-lock" style="font-size:10px"></i> 아직 열리지 않았어요</span>') : ''}`;
     if (dest && !full) el.onclick = () => { if (!open) return toast(CLOSED_MSG); if (dest === 'ai') location.href = 'ai.html'; else go(dest); };

@@ -616,7 +616,7 @@ async function adminAftercare() {
  * 저장된 기록을 보고 매번 다시 계산 (이미 한 활동도 자동 반영, 같은 일 반복으로 부풀릴 수 없음)
  * 앱 접속 연수일마다 +1 / 사전 설문 +5 / 희망 포지션 저장 +5
  * 선택 파트 투표 하루 +5 / 배구일기 꽉 찬 공 +5·반쪽 +2
- * 연수 영상 영상마다 +1 / AI 분석 연수 기간 하루 1번 +2 / 공지·프로그램 글마다 +1 / 연수 후기 +5 / 에프터서비스 응답 +2
+ * 연수 영상: 그 연수일 날짜의 영상을 하나라도 보면 하루 +2 (나중에 봐도 인정) / AI 분석 연수 기간 하루 1번 +2 / 공지·프로그램 글마다 +1 / 연수 후기 +5 / 에프터서비스 응답 +2
  */
 const SCORE_ITEMS: [string, string, string][] = [
   ["visit", "앱 접속", "연수일마다 +1"],
@@ -624,7 +624,7 @@ const SCORE_ITEMS: [string, string, string][] = [
   ["pref", "희망 포지션 저장", "저장하면 +5"],
   ["vote", "선택 파트 투표", "하루 +5"],
   ["diary", "배구일기", "점수+일기 +5, 하나만 +2"],
-  ["video", "연수 영상 시청", "영상마다 +1"],
+  ["video", "연수 영상 시청", "그날 영상을 보면 하루 +2"],
   ["ai", "AI 동작 분석", "연수일마다 1번 +2"],
   ["notice", "공지·프로그램 확인", "글마다 +1"],
   ["review", "연수 후기", "작성하면 +5"],
@@ -647,15 +647,16 @@ async function allRows(table: string, cols: string, ids: number[], col = "traine
 }
 const kstDate = (iso: string) => new Date(new Date(iso).getTime() + 9 * 36e5).toISOString().slice(0, 10);
 // 기수별로 따로 계산: 1기·2기를 모두 듣는 사람도 기수마다 별도 점수
-// 연수일에 묶인 항목(접속·투표·일기·AI)은 그 기수 날짜만, 영상은 두 기수 사이 경계(앞 기수 마지막 연수일 끝)로 나눔
+// 연수일에 묶인 항목(접속·투표·일기·AI·영상)은 그 기수 날짜만
 // (연수 후기는 기수별로 따로 쓰므로 그 기수 후기가 있으면 인정).
 // 사전 설문·희망 포지션·공지 확인·에프터서비스 응답은 한 번 하면 두 기수 모두 인정.
 async function computeScores(ts: { id: number; batch: string }[]) {
   const ids = ts.map((t) => t.id);
   const out = new Map<number, Map<string, any>>();
   if (!ids.length) return out;
-  const [{ data: days }, visits, sv, pf, votes, diary, vlogs, recs, reads, rv, ac] = await Promise.all([
+  const [{ data: days }, { data: vids }, visits, sv, pf, votes, diary, vlogs, recs, reads, rv, ac] = await Promise.all([
     db.from("sv_days").select("id,batch,date,part_vote"),
+    db.from("sv_videos").select("video_id,date,batches"),
     allRows("sv_visits", "trainee_id,date", ids), allRows("sv_survey", "trainee_id", ids), allRows("sv_pos_pref", "trainee_id", ids),
     allRows("sv_part_votes", "trainee_id,day_id", ids), allRows("sv_diary", "trainee_id,date,content,attack,defense,setting", ids),
     allRows("sv_video_logs", "trainee_id,video_id,at", ids), allRows("vball_records", "trainee_id,created_at", ids),
@@ -668,14 +669,9 @@ async function computeScores(ts: { id: number; batch: string }[]) {
     // 연수일이 있는 기수만, 시작 날짜 순으로
     const groups = batchesOf(t.batch).map((b) => ({ b, dates: datesOf(b) })).filter((g) => g.dates.length).sort((x, y) => x.dates[0] < y.dates[0] ? -1 : 1);
     if (!groups.length) groups.push({ b: batchesOf(t.batch)[0], dates: [] });
-    groups.forEach((g, gi) => {
+    groups.forEach((g) => {
       const myDays = (days || []).filter((d: any) => d.batch === g.b), dates = g.dates;
       const first = dates[0], last = dates[dates.length - 1];
-      // 시각이 있는 항목의 기간: (앞 기수 마지막 연수일 끝, 이 기수 마지막 연수일 끝]
-      const endOf = (d: string) => new Date(d + "T23:59:59+09:00").getTime();
-      const lo = gi > 0 ? endOf(groups[gi - 1].dates[groups[gi - 1].dates.length - 1]) : -Infinity;
-      const hi = gi < groups.length - 1 ? endOf(last) : Infinity;
-      const inWin = (iso: string) => { const x = new Date(iso).getTime(); return x > lo && x <= hi; };
       const pts: Record<string, number> = {}, cnt: Record<string, number> = {}, max: Record<string, number | null> = {};
       const vset = new Set(by(visits, t.id).map((v) => v.date));
       cnt.visit = pts.visit = dates.filter((d) => vset.has(d)).length; max.visit = dates.length;
@@ -691,7 +687,17 @@ async function computeScores(ts: { id: number; batch: string }[]) {
         if (f) { dn++; dp += f === 1 ? 5 : 2; }
       }
       pts.diary = dp; cnt.diary = dn; max.diary = dates.length * 5;
-      cnt.video = pts.video = new Set(by(vlogs, t.id).filter((v) => !v.at || inWin(v.at)).map((v) => v.video_id)).size; max.video = null;
+      // 영상: 이 기수 연수일 날짜로 올라온 영상을 하나라도 보면 그날 +2 (몇 개를 보든, 언제 보든 같음)
+      const dset = new Set(dates);
+      const vday = new Map<string, Set<string>>(); // video_id -> 그 영상의 날짜들 (이 기수 대상만)
+      for (const v of (vids || []) as any[]) {
+        if (!dset.has(v.date) || (v.batches?.length && !v.batches.includes(g.b))) continue;
+        if (!vday.has(v.video_id)) vday.set(v.video_id, new Set());
+        vday.get(v.video_id)!.add(v.date);
+      }
+      const vDays = new Set<string>();
+      by(vlogs, t.id).forEach((l) => vday.get(l.video_id)?.forEach((d) => vDays.add(d)));
+      cnt.video = vDays.size; pts.video = vDays.size * 2; max.video = dates.length * 2;
       const aiDays = new Set(by(recs, t.id).map((r) => kstDate(r.created_at)).filter((d) => first && d >= first && d <= last));
       cnt.ai = aiDays.size; pts.ai = aiDays.size * 2; max.ai = dates.length * 2;
       cnt.notice = pts.notice = new Set(by(reads, t.id).map((r) => r.notice_id)).size; max.notice = null;
