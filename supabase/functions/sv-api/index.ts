@@ -707,12 +707,25 @@ async function computeScores(ts: { id: number; batch: string }[]) {
   }
   return out;
 }
-async function scoreGet(me: Trainee) {
+async function scoreGet(me: Trainee, withStats = false) {
   const m = (await computeScores([{ id: me.id, batch: me.batch }])).get(me.id)!;
   const list = [...m.values()], t = today();
   // 지금 진행 중이거나 다가오는 기수 (모두 끝났으면 마지막 기수)
   const cur = list.find((g) => g.dates.length && g.dates[g.dates.length - 1] >= t) || list[list.length - 1];
-  return json({ ok: true, today: t, current: cur?.batch, batches: list, score: cur });
+  // 우리 기수 평균·최고 (이름·순위 없이 숫자만). 슬기 지수 화면을 열 때만 계산
+  let stats: Record<string, { avg: number; max: number; n: number }> | undefined;
+  if (withStats) {
+    stats = {};
+    const { data: tr } = await db.from("vball_trainees").select("id,batch").eq("active", true).neq("batch", INSTRUCTOR);
+    const mine = batchesOf(me.batch);
+    const ts = (tr || []).filter((x: any) => batchesOf(x.batch).some((b) => mine.includes(b)));
+    const all = await computeScores(ts);
+    for (const b of mine) {
+      const totals = ts.filter((x: any) => batchesOf(x.batch).includes(b)).map((x: any) => all.get(x.id)?.get(b)?.total ?? 0);
+      if (totals.length) stats[b] = { avg: Math.round(totals.reduce((a, c) => a + c, 0) / totals.length * 10) / 10, max: Math.max(...totals), n: totals.length };
+    }
+  }
+  return json({ ok: true, today: t, current: cur?.batch, batches: list, score: cur, stats });
 }
 async function adminScores(batch: string) {
   const [{ data: tr }, { data: meta }] = await Promise.all([
@@ -779,7 +792,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, aftercare: data || null, parts: DPARTS });
     }
     if (s.trainee && a === "aftercare_save") return need("aftercare") || await aftercareSave(s.trainee, b);
-    if (a === "score_get") { if (!s.trainee || s.role !== "trainee") return json({ ok: true, score: null }); return need("score") || await scoreGet(s.trainee); }
+    if (a === "score_get") { if (!s.trainee || s.role !== "trainee") return json({ ok: true, score: null }); return need("score") || await scoreGet(s.trainee, b.stats === true); }
     if (s.trainee && a === "review_get") return need("review") || await reviewGet(s.trainee, b);
     if (s.trainee && a === "review_save") return need("review") || await reviewSave(s.trainee, b);
     if (a === "video_log") {

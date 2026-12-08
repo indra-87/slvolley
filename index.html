@@ -353,6 +353,12 @@ header .me .sjm{background:var(--yellow);color:var(--navy);border-radius:999px;p
 .sc-steps{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:#A9B4CC}
 .sc-steps span.on{color:var(--yellow);font-weight:800}
 .sc-list{display:grid;gap:8px;margin-top:14px}
+.sc-cmp{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;border-top:1px solid rgba(255,255,255,.15);padding-top:12px}
+.sc-cmp div{display:flex;flex-direction:column;gap:2px}
+.sc-cmp div+div{border-left:1px solid rgba(255,255,255,.15)}
+.sc-cmp span{font-size:11.5px;color:#A9B4CC}
+.sc-cmp b{font-family:'Jua',sans-serif;font-size:19px;color:#fff;font-weight:400}
+.sc-cmp div:first-child b{color:var(--yellow)}
 .sc-it{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:36px 1fr auto;gap:4px 12px;align-items:center}
 .sc-it .ic{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;grid-row:span 2}
 .sc-it b{font-size:14.5px}
@@ -1740,14 +1746,15 @@ drawChart = function (p = '') { drawChart0(p); drawBalls(); };
 const LEVELS = [[0, '🌱 새싹'], [20, '🏐 루키'], [40, '🔥 열정 플레이어'], [60, '⚡ 에이스'], [80, '👑 슬기로운 배구인']];
 const SC_ICON = { visit: ['fa-door-open', '#E3ECFB', '#1F4FA8'], survey: ['fa-clipboard-list', '#FFE8E1', '#8A2E1A'], pref: ['fa-volleyball', '#E6F4FA', '#1D6F91'], vote: ['fa-check-to-slot', '#FFF1CC', '#7A5C00'], diary: ['fa-book', '#E3ECFB', '#1F4FA8'], video: ['fa-circle-play', '#FDE4E1', '#B3261E'], ai: ['fa-wand-magic-sparkles', '#EFEBFC', '#5B45C6'], notice: ['fa-bullhorn', '#FFF1CC', '#7A5C00'], review: ['fa-heart', '#FCE4EC', '#B4235A'], aftercare: ['fa-handshake-angle', '#E0F2EC', '#0F7A55'] };
 const SC_GO = { survey: 'survey', pref: 'daily', vote: 'daily', diary: 'diary', video: 'videos', ai: 'ai', notice: 'notices', review: 'review', aftercare: 'aftercare' };
-let score = null, scoreAll = [], scoreTab = null, scoreTimer = null;
+let score = null, scoreAll = [], scoreTab = null, scoreTimer = null, scoreStats = null;
 const levelOf = n => { let i = 0; LEVELS.forEach((l, k) => { if (n >= l[0]) i = k; }); return i; };
 function scoreSoon() { clearTimeout(scoreTimer); scoreTimer = setTimeout(refreshScore, 700); }
-async function refreshScore() {
+async function refreshScore(withStats) {
   const on = features.score && user && user.role !== 'instructor';
   $('hScore').classList.toggle('hidden', !on); $('meScore').classList.toggle('hidden', !on);
   if (!on) return;
-  const d = await api('score_get');
+  const d = await api('score_get', withStats ? { stats: true } : {});
+  if (d.ok && d.stats) scoreStats = d.stats;
   if (!d.ok || !d.score) return;
   // 1기·2기를 모두 듣는 사람은 기수마다 따로 (배지·알림은 지금 진행 중인 기수 기준)
   score = d.score; scoreAll = d.batches || [d.score];
@@ -1776,7 +1783,7 @@ function scorePop(n, gains, up) {
 $('hScore').onclick = () => go('score');
 async function loadScore() {
   if (!score) $('scBody').innerHTML = '<div class="spin"></div>';
-  await refreshScore();
+  await refreshScore(true);
   drawScore();
 }
 function drawScore() {
@@ -1791,7 +1798,8 @@ function drawScore() {
       <div class="n">${n}<small>점</small></div><div class="lv">${esc(LEVELS[li][1])}</div>
       <div class="nx">${next ? `다음 단계 <b style="color:#fff">${esc(next[1])}</b>까지 <b style="color:var(--yellow)">${next[0] - n}점</b>` : '최고 단계에 올랐어요! 정말 대단해요 🎉'}</div>
       <div class="sc-bar"><i style="width:${pct}%"></i></div>
-      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}">${l[0]}</span>`).join('')}</div></div>
+      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}">${l[0]}</span>`).join('')}</div>
+      ${scoreStats?.[sc.batch] ? `<div class="sc-cmp" aria-label="우리 기수 점수"><div><span>나</span><b>${n}점</b></div><div><span>${esc(sc.batch)} 평균</span><b>${scoreStats[sc.batch].avg}점</b></div><div><span>${esc(sc.batch)} 최고</span><b>${scoreStats[sc.batch].max}점</b></div></div>` : ''}</div>
     <p class="muted" style="margin:14px 2px 0">연수에 참여하며 활동할수록 점수가 쌓여요. 다른 사람과 비교하지 않고, 나의 성장만 보여 드려요.${multi ? ' 기수마다 점수를 따로 모아요.' : ''}</p>
     <div class="sc-list" id="scList"></div>`;
   box.querySelectorAll('#scTabs button').forEach(b => b.onclick = () => { scoreTab = b.dataset.b; drawScore(); });
