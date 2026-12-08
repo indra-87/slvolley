@@ -1793,7 +1793,8 @@ function drawScore() {
   const sc = (multi && scoreAll.find(g => g.batch === scoreTab)) || score;
   const md2 = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
   const n = sc.total, li = levelOf(n), next = LEVELS[li + 1];
-  const base = LEVELS[li][0], pct = next ? Math.min(100, (n - base) / (next[0] - base) * 100) : 100;
+  // 막대는 0~80점 전체 눈금 기준 (아래 숫자 0·20·40·60·80과 같은 위치)
+  const top = LEVELS[LEVELS.length - 1][0], pct = Math.min(100, n / top * 100);
   box.innerHTML = (multi ? `<div class="chips" id="scTabs" style="margin:0 0 12px">${scoreAll.map(g => `<button type="button" class="chipb${g.batch === sc.batch ? ' on' : ''}" data-b="${esc(g.batch)}">${esc(g.batch)}${g.dates?.length ? ` <span style="font-weight:500">${md2(g.dates[0])}~${md2(g.dates[g.dates.length - 1])}</span>` : ''}</button>`).join('')}</div>` : '') + `<div class="sc-hero"><div style="font-size:13px;color:#C9D3E8;font-weight:700">나의 슬기 지수${multi ? ' · ' + esc(sc.batch) : ''}</div>
       <div class="n">${n}<small>점</small></div><div class="lv">${esc(LEVELS[li][1])}</div>
       <div class="nx">${next ? `다음 단계 <b style="color:#fff">${esc(next[1])}</b>까지 <b style="color:var(--yellow)">${next[0] - n}점</b>` : '최고 단계에 올랐어요! 정말 대단해요 🎉'}</div>
