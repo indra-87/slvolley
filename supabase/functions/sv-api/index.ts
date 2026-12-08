@@ -614,16 +614,16 @@ async function adminAftercare() {
 
 /* ---------------- 슬기 지수 ----------------
  * 저장된 기록을 보고 매번 다시 계산 (이미 한 활동도 자동 반영, 같은 일 반복으로 부풀릴 수 없음)
- * 앱 접속: 연수일에 접속 1점 → 2일 연속 2점 → 3일 연속부터 3점 / 사전 설문 +3 / 희망 포지션 저장 +3
- * 선택 파트 투표 하루 +1 / 배구일기 꽉 찬 공 +5·반쪽 +2, 전 연수일에도 썼으면 +2
+ * 앱 접속 연수일마다 +1 / 사전 설문 +5 / 희망 포지션 저장 +5
+ * 선택 파트 투표 하루 +5 / 배구일기 꽉 찬 공 +5·반쪽 +2
  * 연수 영상 영상마다 +1 / AI 분석 연수 기간 하루 1번 +2 / 공지·프로그램 글마다 +1 / 연수 후기 +5 / 에프터서비스 응답 +2
  */
 const SCORE_ITEMS: [string, string, string][] = [
-  ["visit", "앱 접속", "연수일마다 1점, 2일 연속 2점, 3일 연속부터 3점"],
-  ["survey", "연수 사전 설문", "참여하면 +3"],
-  ["pref", "희망 포지션 저장", "저장하면 +3"],
-  ["vote", "선택 파트 투표", "하루 +1"],
-  ["diary", "배구일기", "점수+일기 +5, 하나만 +2, 연속 +2"],
+  ["visit", "앱 접속", "연수일마다 +1"],
+  ["survey", "연수 사전 설문", "참여하면 +5"],
+  ["pref", "희망 포지션 저장", "저장하면 +5"],
+  ["vote", "선택 파트 투표", "하루 +5"],
+  ["diary", "배구일기", "점수+일기 +5, 하나만 +2"],
   ["video", "연수 영상 시청", "영상마다 +1"],
   ["ai", "AI 동작 분석", "연수일마다 1번 +2"],
   ["notice", "공지·프로그램 확인", "글마다 +1"],
@@ -678,22 +678,19 @@ async function computeScores(ts: { id: number; batch: string }[]) {
       const inWin = (iso: string) => { const x = new Date(iso).getTime(); return x > lo && x <= hi; };
       const pts: Record<string, number> = {}, cnt: Record<string, number> = {}, max: Record<string, number | null> = {};
       const vset = new Set(by(visits, t.id).map((v) => v.date));
-      let streak = 0, vp = 0, vn = 0, vmax = 0;
-      dates.forEach((d, i) => { vmax += Math.min(i + 1, 3); if (vset.has(d)) { streak++; vn++; vp += Math.min(streak, 3); } else streak = 0; });
-      pts.visit = vp; cnt.visit = vn; max.visit = vmax;
-      pts.survey = by(sv, t.id).length ? 3 : 0; max.survey = 3;
-      pts.pref = by(pf, t.id).length ? 3 : 0; max.pref = 3;
+      cnt.visit = pts.visit = dates.filter((d) => vset.has(d)).length; max.visit = dates.length;
+      pts.survey = by(sv, t.id).length ? 5 : 0; max.survey = 5;
+      pts.pref = by(pf, t.id).length ? 5 : 0; max.pref = 5;
       const voteDays = new Set(myDays.filter((d: any) => d.part_vote).map((d: any) => d.id));
-      cnt.vote = pts.vote = by(votes, t.id).filter((v) => voteDays.has(v.day_id)).length; max.vote = voteDays.size;
+      cnt.vote = by(votes, t.id).filter((v) => voteDays.has(v.day_id)).length; pts.vote = cnt.vote * 5; max.vote = voteDays.size * 5;
       const dmap = new Map(by(diary, t.id).map((e) => [e.date, e]));
-      let dp = 0, dn = 0, prev = 0;
+      let dp = 0, dn = 0;
       for (const d of dates) {
         const e: any = dmap.get(d);
         const f = !e ? 0 : ((e.attack != null && e.defense != null && e.setting != null) ? .5 : 0) + ((e.content || "").trim().length >= 10 ? .5 : 0);
-        if (f) { dn++; dp += f === 1 ? 5 : 2; if (prev) dp += 2; }
-        prev = f;
+        if (f) { dn++; dp += f === 1 ? 5 : 2; }
       }
-      pts.diary = dp; cnt.diary = dn; max.diary = dates.length ? dates.length * 5 + (dates.length - 1) * 2 : 0;
+      pts.diary = dp; cnt.diary = dn; max.diary = dates.length * 5;
       cnt.video = pts.video = new Set(by(vlogs, t.id).filter((v) => !v.at || inWin(v.at)).map((v) => v.video_id)).size; max.video = null;
       const aiDays = new Set(by(recs, t.id).map((r) => kstDate(r.created_at)).filter((d) => first && d >= first && d <= last));
       cnt.ai = aiDays.size; pts.ai = aiDays.size * 2; max.ai = dates.length * 2;

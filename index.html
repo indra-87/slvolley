@@ -350,7 +350,10 @@ header .me .sjm{background:var(--yellow);color:var(--navy);border-radius:999px;p
 .sc-hero .nx{margin-top:12px;font-size:13px;color:#C9D3E8}
 .sc-bar{height:10px;background:rgba(255,255,255,.15);border-radius:999px;overflow:hidden;margin-top:6px}
 .sc-bar i{display:block;height:100%;background:var(--yellow);border-radius:999px}
-.sc-steps{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:#A9B4CC}
+.sc-steps{position:relative;height:16px;margin-top:8px;font-size:11px;color:#A9B4CC}
+.sc-steps span{position:absolute;top:0;transform:translateX(-50%)}
+.sc-steps span:first-child{transform:none}
+.sc-steps span:last-child{transform:translateX(-100%)}
 .sc-steps span.on{color:var(--yellow);font-weight:800}
 .sc-list{display:grid;gap:8px;margin-top:14px}
 .sc-cmp{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;border-top:1px solid rgba(255,255,255,.15);padding-top:12px}
@@ -1743,7 +1746,8 @@ const drawChart0 = drawChart;
 drawChart = function (p = '') { drawChart0(p); drawBalls(); };
 
 /* ---------- 슬기 지수 ---------- */
-const LEVELS = [[0, '🌱 새싹'], [20, '🏐 루키'], [40, '🔥 열정 플레이어'], [60, '⚡ 에이스'], [80, '👑 슬기로운 배구인']];
+const LEVELS = [[0, '🌱 새싹'], [10, '🏐 루키'], [25, '🔥 열정 플레이어'], [50, '⚡ 에이스'], [90, '👑 슬기로운 배구인']];
+const SC_TOP = 100; // 막대 눈금 끝
 const SC_ICON = { visit: ['fa-door-open', '#E3ECFB', '#1F4FA8'], survey: ['fa-clipboard-list', '#FFE8E1', '#8A2E1A'], pref: ['fa-volleyball', '#E6F4FA', '#1D6F91'], vote: ['fa-check-to-slot', '#FFF1CC', '#7A5C00'], diary: ['fa-book', '#E3ECFB', '#1F4FA8'], video: ['fa-circle-play', '#FDE4E1', '#B3261E'], ai: ['fa-wand-magic-sparkles', '#EFEBFC', '#5B45C6'], notice: ['fa-bullhorn', '#FFF1CC', '#7A5C00'], review: ['fa-heart', '#FCE4EC', '#B4235A'], aftercare: ['fa-handshake-angle', '#E0F2EC', '#0F7A55'] };
 const SC_GO = { survey: 'survey', pref: 'daily', vote: 'daily', diary: 'diary', video: 'videos', ai: 'ai', notice: 'notices', review: 'review', aftercare: 'aftercare' };
 let score = null, scoreAll = [], scoreTab = null, scoreTimer = null, scoreStats = null;
@@ -1794,12 +1798,12 @@ function drawScore() {
   const md2 = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
   const n = sc.total, li = levelOf(n), next = LEVELS[li + 1];
   // 막대는 0~80점 전체 눈금 기준 (아래 숫자 0·20·40·60·80과 같은 위치)
-  const top = LEVELS[LEVELS.length - 1][0], pct = Math.min(100, n / top * 100);
+  const pct = Math.min(100, n / SC_TOP * 100);
   box.innerHTML = (multi ? `<div class="chips" id="scTabs" style="margin:0 0 12px">${scoreAll.map(g => `<button type="button" class="chipb${g.batch === sc.batch ? ' on' : ''}" data-b="${esc(g.batch)}">${esc(g.batch)}${g.dates?.length ? ` <span style="font-weight:500">${md2(g.dates[0])}~${md2(g.dates[g.dates.length - 1])}</span>` : ''}</button>`).join('')}</div>` : '') + `<div class="sc-hero"><div style="font-size:13px;color:#C9D3E8;font-weight:700">나의 슬기 지수${multi ? ' · ' + esc(sc.batch) : ''}</div>
       <div class="n">${n}<small>점</small></div><div class="lv">${esc(LEVELS[li][1])}</div>
       <div class="nx">${next ? `다음 단계 <b style="color:#fff">${esc(next[1])}</b>까지 <b style="color:var(--yellow)">${next[0] - n}점</b>` : '최고 단계에 올랐어요! 정말 대단해요 🎉'}</div>
       <div class="sc-bar"><i style="width:${pct}%"></i></div>
-      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}">${l[0]}</span>`).join('')}</div>
+      <div class="sc-steps">${LEVELS.map((l, i) => `<span class="${i <= li ? 'on' : ''}" style="left:${l[0] / SC_TOP * 100}%">${l[0]}</span>`).join('')}<span style="left:100%">${SC_TOP}</span></div>
       ${scoreStats?.[sc.batch] ? `<div class="sc-cmp" aria-label="우리 기수 점수"><div><span>나</span><b>${n}점</b></div><div><span>${esc(sc.batch)} 평균</span><b>${scoreStats[sc.batch].avg}점</b></div><div><span>${esc(sc.batch)} 최고</span><b>${scoreStats[sc.batch].max}점</b></div></div>` : ''}</div>
     <p class="muted" style="margin:14px 2px 0">연수에 참여하며 활동할수록 점수가 쌓여요. 다른 사람과 비교하지 않고, 나의 성장만 보여 드려요.${multi ? ' 기수마다 점수를 따로 모아요.' : ''}</p>
     <div class="sc-list" id="scList"></div>`;
