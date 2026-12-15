@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>슬기로운 배구생활 · 훈련 프로그램</title>
+<meta name="claude:search" content="배구 훈련 프로그램의 움직임을 코트 위에서 단계별 애니메이션으로 보여주는 웹 앱입니다. 강사는 강사·연수생·공·콘을 코트에 올리고 끌어서 단계별 이동과 동작을 입력하고, 연수생은 한 단계씩 또는 전체 재생으로 훈련 순서를 확인합니다. 작전판, 훈련 드릴 보드와 비슷합니다.">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{--navy:#0B2A5E;--navy2:#123671;--yellow:#F8BE34;--bg:#f3f5fa;--line:#e2e6ef;--text:#111827;--muted:#6b7280;--r:14px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.hidden{display:none!important}
+header.top{background:var(--navy);color:#fff;padding:12px 18px;display:flex;align-items:center;gap:10px}
+header.top img{width:34px;height:34px;border-radius:9px;flex:none}
+header.top h1{font-size:17px;margin:0;font-weight:800}
+header.top .sub{font-size:12px;opacity:.75;margin-top:1px}
+header.top .who{margin-left:auto;font-size:12.5px;background:rgba(255,255,255,.12);border-radius:999px;padding:4px 10px}
+body.embed header.top{display:none}
+main{max-width:1240px;margin:0 auto;padding:16px}
+a.btn{text-decoration:none;color:inherit}
+a.btn.primary{color:#fff}
+.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 13px;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{background:#f6f7fb}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.primary:hover{background:var(--navy2)}
+.btn.accent{background:var(--yellow);border-color:var(--yellow);color:var(--navy)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.danger{color:#b91c1c}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:8px}
+.btn.on{background:#e8eefc;border-color:#9db4ef;color:var(--navy)}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+.list-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:6px 0 14px}
+.list-head h2{margin:0;font-size:22px}
+.list-head p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:8px;color:inherit;text-decoration:none;transition:transform .12s,box-shadow .12s}
+.card:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(11,42,94,.08)}
+.cat{align-self:flex-start;font-size:12px;font-weight:800;color:#7A5C00;background:#FFF1CC;border-radius:6px;padding:3px 8px}
+.card h3{margin:0;font-size:17px}
+.card p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .meta{font-size:12.5px;color:var(--muted);margin-top:auto}
+.card.sample{border-style:dashed}
+.empty{padding:40px 16px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:var(--r)}
+.err{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.pv{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+.pv-head{grid-column:1/-1;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.pv-head .t{flex:1;min-width:200px}
+.pv-head h2{margin:6px 0 4px;font-size:22px}
+.pv-head .m{color:var(--muted);font-size:13.5px}
+.pv-head .d{margin:8px 0 0;font-size:14.5px;line-height:1.6;white-space:pre-wrap}
+.side{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.side h4{margin:0 0 8px;font-size:14px}
+.side .dr-steps{margin-top:0}
+.side .foot{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.ed-bar{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ed-bar .title{flex:1;min-width:220px;font-size:18px;font-weight:700;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fff}
+.tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.tools .grp{display:flex;gap:6px;flex-wrap:wrap;padding-right:8px;border-right:1px solid var(--line)}
+.tools .grp:last-child{border-right:0}
+.steps-bar{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px;margin-top:10px}
+.steps-row{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.stepchip{flex:none;width:118px;border:1.5px solid var(--line);background:#fafbfd;border-radius:10px;padding:7px 8px;text-align:left;font-size:12px;line-height:1.35;color:var(--muted)}
+.stepchip b{display:block;color:var(--text);font-size:13px;margin-bottom:2px}
+.stepchip span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:32px}
+.stepchip.on{border-color:var(--navy);background:#eef2fd}
+.stepchip.add{border-style:dashed;display:flex;align-items:center;justify-content:center;color:var(--navy);font-weight:800;font-size:13px;width:96px}
+.steps-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.panel h4{margin:0 0 10px;font-size:14px;display:flex;align-items:center;gap:6px}
+.panel h4 .badge{background:var(--navy);color:#fff;border-radius:6px;padding:1px 7px;font-size:12px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.field:last-child{margin-bottom:0}
+.field label{font-size:12.5px;font-weight:700;color:#374151}
+.field input,.field select,.field textarea{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff;font-size:14px;width:100%}
+.field textarea{resize:vertical;min-height:62px;line-height:1.5}
+.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{flex:1;border:0;background:#fff;padding:7px 4px;font-size:13px;font-weight:700}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--navy);color:#fff}
+.acts{display:flex;flex-wrap:wrap;gap:5px}
+.acts button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 8px;font-size:12.5px;font-weight:700}
+.acts button.on{background:var(--yellow);border-color:var(--yellow);color:var(--navy)}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.55;margin:0}
+.howto{margin:0;padding-left:18px;font-size:13px;line-height:1.65;color:#374151}
+.howto b{color:var(--navy)}
+.banner{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:9px 12px;font-size:13.5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.empty-court{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;pointer-events:none;padding:20px}
+.empty-court div{background:rgba(15,23,42,.72);padding:14px 18px;border-radius:12px;font-size:14px;line-height:1.6;pointer-events:auto}
+.empty-court .btn{margin-top:8px}
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal .box{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:420px;max-height:92vh;overflow:auto}
+.modal .box.wide{max-width:900px;background:#f3f5fa}
+.modal h3{margin:0 0 6px;font-size:18px}
+.modal .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px;margin-top:4px}
+.checks label{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;z-index:60;max-width:90vw}
+#toast.show{opacity:1;transform:translateX(-50%)}
+@media (max-width:900px){.pv,.ed{grid-template-columns:1fr}main{padding:12px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="assets/logo.png" alt="">
+  <div><h1>슬기로운 배구생활 · 훈련 프로그램</h1><div class="sub">오늘 연습하는 움직임을 단계별로 보기</div></div>
+  <span class="who hidden" id="who"></span>
+</header>
+<main id="app"></main>
+<div id="modal" class="modal hidden"></div>
+<div id="toast"></div>
+<script src="config.js"></script>
+<script src="assets/drill.js"></script>
+<script>
+{
+const { COLORS, TYPE_NAME, ACTIONS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE, esc, clone, dist, normalize, rpc, makeSvg, renderScene, legendHtml, createPlayer } = DRILL;
+const DRAFT_KEY = 'vdrill-draft-v1';
+if (/[?&]embed/.test(location.search)) document.body.classList.add('embed');
+DRILL.css();
+
+const $ = (s, r=document) => r.querySelector(s);
+const r2 = v => Math.round(v*100)/100;
+let uidN = 0; const uid = p => p + Date.now().toString(36).slice(-4) + (uidN++).toString(36);
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+function lsGet(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }
+function lsSet(k,v){ try{ v==null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+
+/* ---------- 슬기로운 배구생활 강사 로그인 연결 ----------
+   관리자 화면(admin.html)이나 앱에 강사로 로그인돼 있으면 비밀번호 없이 저장·수정·삭제 */
+let APP = null, appToken = null;
+function pickToken(){
+  try { const a = sessionStorage.getItem('sv_admin_token'); if (a) return a; } catch(e){}
+  try { const u = JSON.parse(localStorage.getItem('sv_user') || 'null'); if (u && u.role === 'instructor') return localStorage.getItem('sv_token'); } catch(e){}
+  return null;
+}
+// 로그인 확인은 sv-api(me), 훈련 저장·삭제는 sv-drill 함수로
+const DRILL_API = window.SV_CONFIG ? SV_CONFIG.API_URL.replace(/sv-api\/?$/, 'sv-drill') : '';
+async function appApi(a, b){
+  if (a === 'me') return window.svApi ? svApi('me', {}, { token: appToken }) : { ok:false };
+  const action = a === 'admin_drill_save' ? 'save' : 'delete';
+  try {
+    const r = await fetch(DRILL_API, { method:'POST', cache:'no-store', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+appToken }, body: JSON.stringify({ action, ...b }) });
+    const d = await r.json().catch(()=>({ ok:false, message:'서버 응답을 읽지 못했어요.' }));
+    if (r.status === 401) d.message = '강사 로그인이 끝났어요. 관리자 화면에서 다시 로그인한 뒤 저장해 주세요. (지금 작업은 이 기기에 임시 저장돼 있어요)';
+    return d;
+  } catch(e){ return { ok:false, message:'인터넷 연결을 확인해 주세요.' }; }
+}
+async function checkApp(){
+  appToken = pickToken();
+  if (!appToken || !window.svApi) return;
+  const me = await appApi('me', {});
+  if (me.ok && me.user && me.user.role !== 'trainee'){
+    APP = { name: me.user.role === 'admin' ? '' : me.user.name };
+    $('#who').textContent = (APP.name ? APP.name + ' 강사님' : '관리자') + ' · 강사 모드';
+    $('#who').classList.remove('hidden');
+  }
+}
+
+async function loadDrill(id){
+  if (id==='sample') return clone(SAMPLE);
+  DRILL.clearCache(id);
+  return clone(await DRILL.get(id));
+}
+
+let current = null;
+const sessionPw = {};
+let listCache = null, catFilter = '';
+
+function route(){
+  if (current) { current(); current = null; }
+  closeModal();
+  const h = location.hash;
+  let m;
+  if ((m = h.match(/^#p=(\w+)/))) showPlayer(m[1]);
+  else if ((m = h.match(/^#edit=(\w+)/))) openEditGate(m[1]);
+  else if (h.startsWith('#new')) showEditor(null, h.includes('sample'));
+  else showList();
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange', route);
+
+async function showList(){
+  const app = $('#app');
+  app.innerHTML = `
+    <div class="list-head">
+      <div><h2>훈련 프로그램</h2><p>${APP ? '만든 훈련은 [공지사항]에서 오늘의 연수 프로그램에 연결하면 연수생에게 [미리보기]로 보여요.' : '프로그램을 누르면 오늘 연습하는 움직임을 순서대로 볼 수 있어요.'}</p></div>
+      <a class="btn primary" href="#new">＋ 새 훈련 만들기</a>
+    </div>
+    <div class="chips" id="cats"></div>
+    <div id="lerr"></div>
+    <div class="grid" id="grid"><div class="empty" style="grid-column:1/-1">불러오는 중…</div></div>`;
+  let alive = true; current = () => { alive = false; };
+  try { listCache = await DRILL.list(); }
+  catch(e){ listCache = listCache || []; if (alive) $('#lerr').innerHTML = `<div class="err">목록을 불러오지 못했어요. (${esc(e.message)})</div>`; }
+  if (!alive) return;
+  drawList();
+}
+function drawList(){
+  const items = listCache || [];
+  const cats = [...new Set(items.map(x=>x.category))];
+  $('#cats').innerHTML = cats.length ? ['', ...CATS.filter(c=>cats.includes(c)), ...cats.filter(c=>!CATS.includes(c))]
+    .map(c=>`<button class="chip ${c===catFilter?'on':''}" data-c="${esc(c)}">${c?esc(c):'전체'}</button>`).join('') : '';
+  $('#cats').onclick = e => { const b=e.target.closest('[data-c]'); if(!b) return; catFilter=b.dataset.c; drawList(); };
+  const shown = items.filter(x=>!catFilter || x.category===catFilter);
+  const card = (x, sample) => `
+    <a class="card ${sample?'sample':''}" href="#p=${x.id}">
+      <span class="cat">${esc(x.category)}${sample?' · 예시':''}</span>
+      <h3>${esc(x.title)}</h3>
+      ${x.description?`<p>${esc(x.description)}</p>`:''}
+      <div class="meta">${x.author?esc(x.author)+' · ':''}${x.step_count ?? x.data.steps.length}단계${x.updated_at?' · '+new Date(x.updated_at).toLocaleDateString('ko-KR'):''}</div>
+    </a>`;
+  $('#grid').innerHTML = (shown.length ? shown.map(x=>card(x)).join('') :
+      (items.length ? '' : `<div class="empty" style="grid-column:1/-1">아직 만든 훈련이 없어요. <b>＋ 새 훈련 만들기</b>로 첫 훈련을 만들어 보세요.</div>`))
+    + (!catFilter || catFilter===SAMPLE.category ? card(SAMPLE, true) : '');
+}
+
+async function showPlayer(id){
+  const app = $('#app');
+  app.innerHTML = `<div class="empty">불러오는 중…</div>`;
+  let alive = true, player = null;
+  current = () => { alive=false; if(player) player.destroy(); };
+  let d;
+  try { d = await loadDrill(id); } catch(e){ if(alive) app.innerHTML = `<div class="err">${esc(e.message)}</div><a class="btn" href="#">← 목록으로</a>`; return; }
+  if (!alive) return;
+  app.innerHTML = `
+    <div class="pv">
+      <div class="pv-head">
+        <a class="btn ghost" href="#">← 목록</a>
+        <div class="t">
+          <span class="cat">${esc(d.category)}</span>
+          <h2>${esc(d.title)}</h2>
+          <div class="m">${d.author?esc(d.author)+' · ':''}${d.data.steps.length}단계</div>
+          ${d.description?`<p class="d">${esc(d.description)}</p>`:''}
+        </div>
+      </div>
+      <div id="pl"></div>
+      <div class="side">
+        <h4>단계별 순서</h4>
+        <ol class="dr-steps" id="sl">${d.data.steps.map((s,k)=>`<li data-k="${k}"><b>${k+1}</b><span>${esc(s.caption || (k===0?'시작 위치':'(설명 없음)'))}</span></li>`).join('')}</ol>
+        <div class="foot">
+          ${id==='sample' ? `<a class="btn sm" href="#new-sample">이 예시로 새로 만들기</a>` : `<a class="btn sm" href="#edit=${d.id}">✎ 수정</a><button class="btn sm" id="copyLink">🔗 링크 복사</button>`}
+        </div>
+      </div>
+    </div>`;
+  player = createPlayer($('#pl'), d.data);
+  player.st.onStep = k => document.querySelectorAll('#sl li').forEach((li,j)=>li.classList.toggle('on', j===k));
+  player.draw();
+  $('#sl').onclick = e => { const li = e.target.closest('li'); if (li) player.go(+li.dataset.k, true); };
+  const cl = $('#copyLink');
+  if (cl) cl.onclick = async () => {
+    const url = location.href.split('#')[0].replace(/\?.*$/,'') + '#p=' + d.id;
+    try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요.'); }
+    catch(e){ toast(url); }
+  };
+}
+
+function openModal(html, wide){ const m=$('#modal'); m.innerHTML=`<div class="box ${wide?'wide':''}">${html}</div>`; m.classList.remove('hidden'); return m.firstChild; }
+function closeModal(){ const m=$('#modal'); if (m._cleanup){ m._cleanup(); m._cleanup=null; } m.classList.add('hidden'); m.innerHTML=''; }
+$('#modal').addEventListener('mousedown', e=>{ if (e.target.id==='modal') closeModal(); });
+
+function askPassword({title, desc, confirm2=false, okText='확인'}){
+  return new Promise(res=>{
+    const box = openModal(`
+      <h3>${esc(title)}</h3><p class="hint">${desc}</p>
+      <div class="field" style="margin-top:12px"><label>비밀번호</label><input type="password" id="pw1" autocomplete="off"></div>
+      ${confirm2?`<div class="field"><label>비밀번호 확인</label><input type="password" id="pw2" autocomplete="off"></div>`:''}
+      <div class="err hidden" id="pwerr"></div>
+      <div class="row"><button class="btn" id="pwc">취소</button><button class="btn primary" id="pwo">${esc(okText)}</button></div>`);
+    const done = v => { closeModal(); res(v); };
+    const ok = () => {
+      const a = $('#pw1').value, b = confirm2 ? $('#pw2').value : a;
+      const err = $('#pwerr');
+      if (a.length<4){ err.textContent='4자 이상 입력해 주세요.'; err.classList.remove('hidden'); return; }
+      if (a!==b){ err.textContent='두 비밀번호가 달라요.'; err.classList.remove('hidden'); return; }
+      done(a);
+    };
+    $('#pwo').onclick = ok; $('#pwc').onclick = () => done(null);
+    box.addEventListener('keydown', e=>{ if(e.key==='Enter') ok(); });
+    setTimeout(()=>$('#pw1').focus(), 30);
+  });
+}
+
+async function openEditGate(id){
+  if (APP || sessionPw[id]) return showEditor(id);
+  $('#app').innerHTML = `<div class="empty">훈련을 고치려면 강사 로그인 또는 편집 비밀번호가 필요해요.</div>`;
+  const pw = await askPassword({title:'훈련 수정', desc:'이 훈련을 만들 때 정한 편집 비밀번호를 입력하세요.<br>슬기로운 배구생활 관리자 화면에서 열면 비밀번호 없이 고칠 수 있어요.'});
+  if (pw==null){ location.hash = '#p='+id; return; }
+  try {
+    const ok = await rpc('drill_pw_ok', {p_id:+id, p_pw:pw});
+    if (!ok){ toast('비밀번호가 맞지 않아요.'); location.hash = '#p='+id; return; }
+    sessionPw[id] = pw; showEditor(id);
+  } catch(e){ toast(e.message); location.hash = '#p='+id; }
+}
+
+/* =========================================================
+   편집기
+   ========================================================= */
+async function showEditor(id, fromSample){
+  const app = $('#app');
+  let alive = true;
+  current = () => { alive = false; document.removeEventListener('keydown', onKey); };
+  const E = { id:null, meta:{title:'',author:'',category:'리시브',description:''}, prog:normalize({}), cur:0, sel:null, hist:[], fut:[], pw:null, dirty:false };
+  let draftOffer = null;
+
+  if (id){
+    app.innerHTML = `<div class="empty">불러오는 중…</div>`;
+    try {
+      const d = await loadDrill(id);
+      Object.assign(E, { id:d.id, meta:{title:d.title, author:d.author, category:d.category, description:d.description}, prog:d.data, pw:sessionPw[id] });
+    } catch(e){ app.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    if (!alive) return;
+    const dr = lsGet(DRAFT_KEY);
+    if (dr && dr.id===E.id) draftOffer = dr;
+  } else if (fromSample){
+    E.prog = clone(SAMPLE.data);
+    E.meta = {title:'', author:'', category:SAMPLE.category, description:''};
+  } else {
+    const dr = lsGet(DRAFT_KEY);
+    if (dr && !dr.id && dr.prog && dr.prog.objects && dr.prog.objects.length) draftOffer = dr;
+  }
+
+  app.innerHTML = `
+    <div class="ed">
+      <div class="ed-bar">
+        <a class="btn ghost" href="${E.id?'#p='+E.id:'#'}">← 나가기</a>
+        <input class="title" id="eTitle" placeholder="프로그램 제목 (예: 3인 1조 언더 패스 릴레이)" maxlength="100">
+        <button class="btn" id="ePreview">▶ 미리보기</button>
+        <button class="btn primary" id="eSave">저장하기</button>
+      </div>
+      <div>
+        <div id="draftBar"></div>
+        <div class="tools">
+          <div class="grp">
+            <button class="btn sm" data-add="coach"><i class="dot" style="background:${COLORS.coach}"></i>강사</button>
+            <button class="btn sm" data-add="player"><i class="dot" style="background:${COLORS.player}"></i>연수생</button>
+            <button class="btn sm" data-add="ball"><i class="dot" style="background:#fde047;border:2px solid #1e3a8a"></i>공</button>
+            <button class="btn sm" data-add="cone"><i class="dot" style="background:${COLORS.cone};border-radius:2px"></i>콘</button>
+          </div>
+          <div class="grp">
+            <button class="btn sm" id="eQueue" title="연수생들을 한 줄로 세웁니다">☰ 줄 세우기</button>
+          </div>
+          <div class="grp">
+            <button class="btn sm" id="eUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
+            <button class="btn sm" id="eRedo" title="다시 하기">↷</button>
+          </div>
+          <div class="grp">
+            <span class="seg" id="eCourt" style="display:inline-flex">${Object.entries(VIEWS).map(([k,v])=>`<button data-court="${k}" style="padding:6px 10px">${v.name}</button>`).join('')}</span>
+          </div>
+        </div>
+        <div class="dr-stage" id="eStage"></div>
+        <div class="dr-legend" id="eLegend"></div>
+        <div class="steps-bar">
+          <div class="steps-row" id="eSteps"></div>
+          <div class="steps-ops">
+            <button class="btn sm primary" id="eAddStep">＋ 다음 단계 추가</button>
+            <button class="btn sm accent" id="eRotate" title="줄 맨 앞(또는 줄을 벗어난) 사람은 맨 뒤로, 나머지는 한 칸씩 앞으로">⟲ 다음 사람 차례 (줄 돌리기)</button>
+            <button class="btn sm" id="eStepL">◀ 순서 앞으로</button>
+            <button class="btn sm" id="eStepR">순서 뒤로 ▶</button>
+            <button class="btn sm danger" id="eStepDel">이 단계 삭제</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="panel" id="eStepPanel"></div>
+        <div class="panel" id="eObjPanel"></div>
+        <div class="panel">
+          <h4>프로그램 정보</h4>
+          <div class="field"><label>작성 강사</label><input id="eAuthor" maxlength="50" placeholder="이름"></div>
+          <div class="field"><label>분류</label><select id="eCat">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></div>
+          <div class="field"><label>프로그램 설명 (연수생에게 보이는 안내)</label><textarea id="eDesc" maxlength="2000" placeholder="훈련 목적, 주의할 점 등을 적어 주세요."></textarea></div>
+          ${E.id?`<button class="btn sm danger" id="eDelete" style="margin-top:6px">프로그램 삭제</button>`:''}
+        </div>
+        <div class="panel">
+          <h4>만드는 방법</h4>
+          <ol class="howto">
+            <li>위의 <b>강사·연수생·공·콘</b> 버튼으로 코트에 올리고, 끌어서 <b>시작 위치</b>를 잡아요. 연수생이 여럿이면 <b>줄 세우기</b>가 편해요.</li>
+            <li><b>＋ 다음 단계 추가</b>를 누르고, 이번 단계에서 움직일 사람이나 공을 <b>새 위치로 끌어다 놓아요</b>. 이동 화살표는 자동으로 그려져요.</li>
+            <li>사람을 누르면 오른쪽에서 <b>동작</b>(언더 패스, 스파이크 등)을 고를 수 있어요. 공을 사람 근처에 놓으면 손에 붙어요.</li>
+            <li>받은 사람이 줄 맨 뒤로 가는 훈련은 <b>다음 사람 차례</b> 버튼 하나로 만들어져요.</li>
+            <li><b>미리보기</b>로 확인하고 <b>저장하기</b>를 누르면 연수생 화면에 바로 올라가요.</li>
+          </ol>
+        </div>
+      </div>
+    </div>`;
+
+  const svg = makeSvg(); $('#eStage').appendChild(svg);
+  if (!E.id && !E.meta.author && APP) E.meta.author = APP.name;
+  $('#eTitle').value = E.meta.title; $('#eAuthor').value = E.meta.author; $('#eDesc').value = E.meta.description;
+  if (![...$('#eCat').options].some(o=>o.value===E.meta.category)) $('#eCat').insertAdjacentHTML('beforeend', `<option>${esc(E.meta.category)}</option>`);
+  $('#eCat').value = E.meta.category;
+
+  if (draftOffer){
+    $('#draftBar').innerHTML = `<div class="banner">저장하지 않은 작업이 이 기기에 남아 있어요 (${new Date(draftOffer.at).toLocaleString('ko-KR')}). <button class="btn sm" id="dYes">이어서 하기</button><button class="btn sm ghost" id="dNo">버리기</button></div>`;
+    $('#dYes').onclick = () => { snapshot(); E.prog = normalize(draftOffer.prog); Object.assign(E.meta, draftOffer.meta||{}); $('#eTitle').value=E.meta.title; $('#eAuthor').value=E.meta.author; $('#eDesc').value=E.meta.description; $('#eCat').value=E.meta.category; E.cur=0; E.sel=null; $('#draftBar').innerHTML=''; refresh(); };
+    $('#dNo').onclick = () => { lsSet(DRAFT_KEY, null); $('#draftBar').innerHTML=''; };
+  }
+
+  /* --- 되돌리기 --- */
+  function snapshot(){ E.hist.push(JSON.stringify({prog:E.prog, cur:E.cur})); if (E.hist.length>80) E.hist.shift(); E.fut=[]; }
+  function undo(){ if(!E.hist.length) return; E.fut.push(JSON.stringify({prog:E.prog,cur:E.cur})); const s=JSON.parse(E.hist.pop()); E.prog=s.prog; E.cur=Math.min(s.cur,E.prog.steps.length-1); if(E.sel && !E.prog.objects.some(o=>o.id===E.sel)) E.sel=null; refresh(); }
+  function redo(){ if(!E.fut.length) return; E.hist.push(JSON.stringify({prog:E.prog,cur:E.cur})); const s=JSON.parse(E.fut.pop()); E.prog=s.prog; E.cur=Math.min(s.cur,E.prog.steps.length-1); if(E.sel && !E.prog.objects.some(o=>o.id===E.sel)) E.sel=null; refresh(); }
+
+  let draftT = 0;
+  function changed(){
+    E.dirty = true;
+    clearTimeout(draftT);
+    draftT = setTimeout(()=>lsSet(DRAFT_KEY, {id:E.id, meta:readMeta(), prog:E.prog, at:Date.now()}), 400);
+  }
+  function readMeta(){ return { title:$('#eTitle').value.trim(), author:$('#eAuthor').value.trim(), category:$('#eCat').value, description:$('#eDesc').value }; }
+  ['eTitle','eAuthor','eDesc','eCat'].forEach(k=>$('#'+k).addEventListener('input', changed));
+
+  /* --- 그리기 --- */
+  const step = () => E.prog.steps[E.cur];
+  const obj = id => E.prog.objects.find(o=>o.id===id);
+  function refresh(){ drawStage(); drawSteps(); drawStepPanel(); drawObjPanel(); drawTools(); }
+  function drawStage(){
+    renderScene(svg, E.prog, E.cur, 1, {trails:true, editable:true, selected:E.sel});
+    const st = $('#eStage'); st.querySelector('.empty-court')?.remove();
+    if (!E.prog.objects.length){
+      st.insertAdjacentHTML('beforeend', `<div class="empty-court"><div>위의 <b>강사 · 연수생 · 공</b> 버튼을 눌러 코트에 올려 보세요.<br>올린 뒤에는 손가락이나 마우스로 끌어서 옮길 수 있어요.<br><a class="btn sm" href="#new-sample" id="useSample">또는 예시 프로그램을 불러와서 고치기</a></div></div>`);
+    }
+    $('#eLegend').innerHTML = legendHtml(E.prog);
+  }
+  function drawSteps(){
+    $('#eSteps').innerHTML = E.prog.steps.map((s,k)=>`<button class="stepchip ${k===E.cur?'on':''}" data-k="${k}"><b>${k+1}단계${k===0?' · 시작':''}</b><span>${esc(s.caption||'설명을 적어 주세요')}</span></button>`).join('')
+      + `<button class="stepchip add" id="eAddStep2">＋ 단계</button>`;
+    const on = $('#eSteps .on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
+  }
+  function drawTools(){
+    $('#eUndo').disabled = !E.hist.length; $('#eRedo').disabled = !E.fut.length;
+    $('#eStepL').disabled = E.cur<=1; $('#eStepR').disabled = E.cur===0 || E.cur>=E.prog.steps.length-1;
+    $('#eStepDel').disabled = E.prog.steps.length<=1;
+    $('#eRotate').disabled = !E.prog.queue;
+    $('#eRotate').title = E.prog.queue ? '줄 맨 앞(또는 줄을 벗어난) 사람은 맨 뒤로, 나머지는 한 칸씩 앞으로' : '먼저 [줄 세우기]로 줄을 만들어 주세요';
+    document.querySelectorAll('#eCourt button').forEach(b=>b.classList.toggle('on', b.dataset.court===E.prog.court));
+  }
+  function drawStepPanel(){
+    const s = step();
+    $('#eStepPanel').innerHTML = `
+      <h4><span class="badge">${E.cur+1}단계</span> ${E.cur===0?'시작 위치':'이번 단계'}</h4>
+      <div class="field"><label>연수생에게 보일 설명</label><textarea id="sCap" maxlength="200" placeholder="${E.cur===0?'예: 강사는 네트 앞, 연수생은 한 줄로 섭니다.':'예: 강사가 1번에게 공을 던져줍니다.'}">${esc(s.caption)}</textarea></div>
+      ${E.cur>0?`<div class="field"><label>움직이는 속도</label><div class="seg" id="sDur">${Object.entries(DURS).map(([v,n])=>`<button data-v="${v}" class="${+v===s.dur?'on':''}">${n}</button>`).join('')}</div></div>`
+        :`<p class="hint">1단계는 처음 서 있는 위치예요. 사람과 공을 끌어서 시작 위치를 잡아 주세요.</p>`}`;
+    $('#sCap').addEventListener('focus', ()=>{ $('#sCap')._snap = false; });
+    $('#sCap').addEventListener('input', e=>{ if(!e.target._snap){ snapshot(); e.target._snap=true; } s.caption = e.target.value; drawSteps(); changed(); drawTools(); });
+    const sd = $('#sDur'); if (sd) sd.onclick = e => { const b=e.target.closest('[data-v]'); if(!b) return; snapshot(); s.dur=+b.dataset.v; drawStepPanel(); changed(); drawTools(); };
+  }
+  function drawObjPanel(){
+    const P = $('#eObjPanel'), o = E.sel && obj(E.sel);
+    if (!o){ P.innerHTML = `<h4>선택한 대상</h4><p class="hint">코트 위의 사람이나 공을 누르면 여기서 이름표, 동작, 공 궤적을 바꿀 수 있어요.</p>`; return; }
+    const s = step(), person = o.type==='coach'||o.type==='player';
+    const act = s.act[o.id] || '';
+    const custom = act && !ACTIONS.includes(act);
+    const moved = E.cur>0 && s.pos[o.id] && E.prog.steps[E.cur-1].pos[o.id] && dist(s.pos[o.id], E.prog.steps[E.cur-1].pos[o.id])>0.15;
+    P.innerHTML = `
+      <h4><i class="dot" style="background:${o.type==='ball'?'#fde047':COLORS[o.type]}"></i>${TYPE_NAME[o.type]} ${person?esc(o.label):''}</h4>
+      ${person?`<div class="field"><label>이름표 (최대 3글자)</label><input id="oLabel" maxlength="3" value="${esc(o.label)}"></div>
+      <div class="field"><label>${E.cur+1}단계에서 하는 동작</label>
+        <div class="acts" id="oActs"><button data-v="" class="${!act?'on':''}">없음</button>${ACTIONS.map(a=>`<button data-v="${a}" class="${a===act?'on':''}">${a}</button>`).join('')}</div>
+        <input id="oActC" maxlength="10" placeholder="직접 입력 (예: 페이크)" value="${custom?esc(act):''}" style="margin-top:6px">
+      </div>
+      ${moved?`<div class="field"><label>이동 경로</label><div class="seg" id="oBend">${Object.entries(BENDS).map(([v,n])=>`<button data-v="${v}" class="${(+s.bend[o.id]||0)===+v?'on':''}">${n}</button>`).join('')}</div></div>`:''}`:''}
+      ${o.type==='ball'?(moved?`<div class="field"><label>${E.cur+1}단계 공 궤적</label><div class="seg" id="oArc">${Object.entries(ARCS).map(([k,v])=>`<button data-v="${k}" class="${(s.arc[o.id]||'mid')===k?'on':''}">${v.name}</button>`).join('')}</div></div>`
+        :`<p class="hint">공을 사람 가까이에 놓으면 그 사람 손에 붙어요. 사람을 옮기면 들고 있는 공도 같이 움직여요.${E.cur>0?' 이 단계에서 공을 옮기면 궤적(높게/보통/직선)을 고를 수 있어요.':''}</p>`):''}
+      ${o.type==='cone'?`<p class="hint">콘은 위치 표시용이에요. 어느 단계에서 옮겨도 모든 단계에 적용돼요.</p>`:''}
+      <button class="btn sm danger" id="oDel">이 ${TYPE_NAME[o.type]} 지우기</button>`;
+    const lab = $('#oLabel'); if (lab) lab.addEventListener('input', e=>{ if(!e.target._snap){snapshot(); e.target._snap=true;} o.label = e.target.value || ' '; drawStage(); changed(); drawTools(); });
+    const acts = $('#oActs'); if (acts) acts.onclick = e => { const b=e.target.closest('[data-v]'); if(!b) return; snapshot(); if(b.dataset.v) s.act[o.id]=b.dataset.v; else delete s.act[o.id]; refresh(); changed(); };
+    const ac = $('#oActC'); if (ac) ac.addEventListener('change', e=>{ snapshot(); const v=e.target.value.trim(); if(v) s.act[o.id]=v; else delete s.act[o.id]; refresh(); changed(); });
+    const ob = $('#oBend'); if (ob) ob.onclick = e => { const b=e.target.closest('[data-v]'); if(!b) return; snapshot(); if(+b.dataset.v) s.bend[o.id]=+b.dataset.v; else delete s.bend[o.id]; refresh(); changed(); };
+    const oa = $('#oArc'); if (oa) oa.onclick = e => { const b=e.target.closest('[data-v]'); if(!b) return; snapshot(); s.arc[o.id]=b.dataset.v; refresh(); changed(); };
+    $('#oDel').onclick = () => removeObject(o.id);
+  }
+
+  /* --- 대상 추가/삭제 --- */
+  function freeSpot(base){
+    const taken = Object.values(step().pos);
+    for (let r=0; r<12; r++) for (let a=0; a<8; a++){
+      const p = r===0 ? {...base} : {x:base.x+Math.cos(a*Math.PI/4)*r*1.05, y:base.y+Math.sin(a*Math.PI/4)*r*1.05};
+      const v = VIEWS[E.prog.court];
+      if (p.x<v.x+.6||p.x>v.x+v.w-.6||p.y<v.y+.6||p.y>v.y+v.h-.6) continue;
+      if (taken.every(q=>dist(p,q)>1)) return {x:r2(p.x), y:r2(p.y)};
+    }
+    return {...base};
+  }
+  function addObject(type){
+    snapshot();
+    const id = uid(type[0]);
+    const n = E.prog.objects.filter(o=>o.type===type).length;
+    let label = '';
+    if (type==='coach') label = n ? '강'+(n+1) : '강사';
+    if (type==='player'){ let k=1; const used=new Set(E.prog.objects.filter(o=>o.type==='player').map(o=>o.label)); while(used.has(String(k))) k++; label=String(k); }
+    const half = E.prog.court==='half';
+    let base = { coach: half?{x:10.5,y:4.5}:{x:7.4,y:4.5}, player:{x:13.5,y:4.5}, ball:null, cone:{x:12,y:2} }[type];
+    if (type==='ball'){
+      const holder = (E.sel && ['coach','player'].includes(obj(E.sel)?.type)) ? E.sel : E.prog.objects.find(o=>o.type==='coach')?.id;
+      base = holder ? handOf(step().pos[holder]) : {x:9.8,y:4.5};
+    }
+    const pos = type==='ball' ? base : freeSpot(base);
+    E.prog.objects.push({id, type, label});
+    E.prog.steps.forEach(s => s.pos[id] = {...pos});
+    E.sel = id; refresh(); changed();
+  }
+  function removeObject(id){
+    snapshot();
+    E.prog.objects = E.prog.objects.filter(o=>o.id!==id);
+    E.prog.steps.forEach(s=>{ delete s.pos[id]; delete s.act[id]; delete s.arc[id]; delete s.bend[id]; });
+    if (E.prog.queue){ E.prog.queue.members = E.prog.queue.members.filter(m=>m!==id); }
+    E.sel = null; refresh(); changed();
+  }
+  const handOf = p => ({x:r2(p.x-.38), y:r2(p.y-.38)});
+
+  /* --- 끌어서 옮기기 --- */
+  let drag = null;
+  function svgPt(e){ const p = svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY; const q=p.matrixTransform(svg.getScreenCTM().inverse()); return {x:q.x, y:q.y}; }
+  svg.addEventListener('pointerdown', e=>{
+    const g = e.target.closest('[data-id]');
+    if (!g){ if (E.sel){ E.sel=null; drawStage(); drawObjPanel(); } return; }
+    e.preventDefault();
+    const id = g.dataset.id, o = obj(id), s = step();
+    E.sel = id;
+    const start = svgPt(e), from = {...s.pos[id]};
+    const carried = (o.type==='coach'||o.type==='player')
+      ? E.prog.objects.filter(b=>b.type==='ball' && s.pos[b.id] && dist(s.pos[b.id], from)<0.8).map(b=>({id:b.id, from:{...s.pos[b.id]}})) : [];
+    drag = {id, o, start, from, carried, moved:false, snap:JSON.stringify({prog:E.prog, cur:E.cur})};
+    svg.setPointerCapture(e.pointerId);
+    drawStage(); drawObjPanel();
+  });
+  svg.addEventListener('pointermove', e=>{
+    if (!drag) return;
+    const p = svgPt(e), v = VIEWS[E.prog.court];
+    let dx = p.x-drag.start.x, dy = p.y-drag.start.y;
+    if (!drag.moved && Math.hypot(dx,dy) < 0.12) return;
+    drag.moved = true;
+    const nx = Math.max(v.x+.3, Math.min(v.x+v.w-.3, drag.from.x+dx)), ny = Math.max(v.y+.3, Math.min(v.y+v.h-.3, drag.from.y+dy));
+    dx = nx-drag.from.x; dy = ny-drag.from.y;
+    const targets = drag.o.type==='cone' ? E.prog.steps : [step()];
+    for (const s of targets){
+      s.pos[drag.id] = {x:r2(nx), y:r2(ny)};
+      if (s===step()) for (const c of drag.carried) s.pos[c.id] = {x:r2(c.from.x+dx), y:r2(c.from.y+dy)};
+    }
+    drawStage();
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    if (drag.moved){
+      E.hist.push(drag.snap); if (E.hist.length>80) E.hist.shift(); E.fut=[];
+      if (drag.o.type==='ball'){
+        const s = step(), bp = s.pos[drag.id];
+        let best=null, bd=1.0;
+        for (const o of E.prog.objects) if (o.type==='coach'||o.type==='player'){ const d = dist(s.pos[o.id], bp); if (d<bd){ bd=d; best=o; } }
+        if (best) s.pos[drag.id] = handOf(s.pos[best.id]);
+      }
+      changed();
+    }
+    drag = null; refresh();
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+
+  /* --- 단계 조작 --- */
+  function addStep(){
+    snapshot();
+    const s = step();
+    const ns = {caption:'', dur:s.dur||1.4, pos:clone(s.pos), act:{}, arc:{}, bend:{}};
+    E.prog.steps.splice(E.cur+1, 0, ns); E.cur++;
+    refresh(); changed();
+    toast(`${E.cur+1}단계를 만들었어요. 움직일 사람·공을 새 위치로 끌어다 놓으세요.`);
+  }
+  function rotateQueue(){
+    const q = E.prog.queue; if (!q) return;
+    const s = step(), slots = q.slots, members = q.members.filter(id=>s.pos[id]);
+    if (!members.length) return;
+    // 줄 자리에 서 있는 사람(자리 순서대로) + 줄을 벗어난 사람
+    const onSlot = [], off = [];
+    for (const id of members){
+      let bi=-1, bd=.45;
+      slots.forEach((sl,k)=>{ const d=dist(sl, s.pos[id]); if(d<bd){bd=d;bi=k;} });
+      if (bi>=0) onSlot.push({id, k:bi}); else off.push(id);
+    }
+    onSlot.sort((a,b)=>a.k-b.k);
+    let order;
+    if (off.length) order = [...onSlot.map(x=>x.id), ...off];
+    else { const ids = onSlot.map(x=>x.id); order = [...ids.slice(1), ids[0]]; }
+    snapshot();
+    const ns = {caption:'받은 사람은 줄 맨 뒤로 가고, 나머지는 한 칸씩 앞으로 옵니다.', dur:s.dur||1.4, pos:clone(s.pos), act:{}, arc:{}, bend:{}};
+    const backId = off.length ? null : onSlot[0].id;
+    order.forEach((id,k)=>{
+      const sl = slots[Math.min(k, slots.length-1)];
+      const from = s.pos[id];
+      ns.pos[id] = {x:sl.x, y:sl.y};
+      for (const b of E.prog.objects) if (b.type==='ball' && dist(s.pos[b.id], from)<0.8) ns.pos[b.id] = handOf(sl);
+      const goesBack = off.includes(id) || id===backId;
+      if (goesBack && dist(from, sl)>0.3) ns.act[id] = '맨 뒤로';
+      if (goesBack && dist(from, sl)>1.5) ns.bend[id] = 1.3;
+    });
+    E.prog.steps.splice(E.cur+1, 0, ns); E.cur++;
+    refresh(); changed();
+  }
+  function openQueueModal(){
+    const players = E.prog.objects.filter(o=>o.type==='player');
+    if (players.length<2){ toast('연수생을 2명 이상 올린 뒤 줄을 세울 수 있어요.'); return; }
+    const sel = E.sel && obj(E.sel)?.type==='player' ? E.sel : null;
+    const inQ = E.prog.queue ? E.prog.queue.members : players.map(p=>p.id);
+    openModal(`
+      <h3>줄 세우기</h3>
+      <p class="hint">고른 연수생을 번호 순서대로 한 줄로 세워요. ${sel?'지금 선택한 연수생 자리가 <b>줄 맨 앞</b>이 돼요.':'연수생 한 명을 먼저 누르고 오면 그 자리가 줄 맨 앞이 돼요.'}</p>
+      <div class="field" style="margin-top:12px"><label>줄에 설 연수생</label>
+        <div class="checks">${players.map(p=>`<label><input type="checkbox" value="${p.id}" ${inQ.includes(p.id)?'checked':''}> ${esc(p.label)}번</label>`).join('')}</div></div>
+      <div class="field"><label>줄이 이어지는 방향 (맨 앞에서 뒤쪽으로)</label>
+        <div class="seg" id="qDir"><button data-v="r" class="on">오른쪽 →</button><button data-v="l">← 왼쪽</button><button data-v="d">아래 ↓</button><button data-v="u">위 ↑</button></div></div>
+      <div class="field"><label>간격</label><div class="seg" id="qGap"><button data-v="0.85">좁게</button><button data-v="1.05" class="on">보통</button><button data-v="1.4">넓게</button></div></div>
+      <div class="row"><button class="btn" id="qC">취소</button><button class="btn primary" id="qO">줄 세우기</button></div>`);
+    const segPick = id => $(id).onclick = e => { const b=e.target.closest('[data-v]'); if(!b) return; $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b)); };
+    segPick('#qDir'); segPick('#qGap');
+    $('#qC').onclick = closeModal;
+    $('#qO').onclick = () => {
+      const ids = [...document.querySelectorAll('.checks input:checked')].map(i=>i.value)
+        .sort((a,b)=>(parseInt(obj(a).label)||99)-(parseInt(obj(b).label)||99));
+      if (ids.length<2){ toast('2명 이상 골라 주세요.'); return; }
+      const dir = $('#qDir .on').dataset.v, gap = +$('#qGap .on').dataset.v;
+      const d = {r:[1,0], l:[-1,0], d:[0,1], u:[0,-1]}[dir];
+      const v = VIEWS[E.prog.court];
+      let front = sel ? {...step().pos[sel]} : (E.prog.court==='half' ? {x:13,y:4.5} : {x:13.5,y:4.5});
+      // 줄이 화면 밖으로 나가지 않게 맨 앞 위치를 조정
+      const len = gap*(ids.length-1);
+      front.x = Math.max(v.x+.6 - Math.min(0,d[0])*len, Math.min(v.x+v.w-.6 - Math.max(0,d[0])*len, front.x));
+      front.y = Math.max(v.y+.6 - Math.min(0,d[1])*len, Math.min(v.y+v.h-.6 - Math.max(0,d[1])*len, front.y));
+      const slots = ids.map((_,k)=>({x:r2(front.x+d[0]*gap*k), y:r2(front.y+d[1]*gap*k)}));
+      snapshot();
+      const s = step();
+      ids.forEach((id,k)=>{
+        const from = s.pos[id];
+        for (const b of E.prog.objects) if (b.type==='ball' && dist(s.pos[b.id], from)<0.8) s.pos[b.id] = handOf(slots[k]);
+        s.pos[id] = {...slots[k]};
+      });
+      E.prog.queue = {slots, members:ids};
+      closeModal(); refresh(); changed();
+      toast('줄을 세웠어요. 이제 [다음 사람 차례] 버튼으로 순서를 돌릴 수 있어요.');
+    };
+  }
+
+  /* --- 미리보기 · 저장 · 삭제 --- */
+  function preview(){
+    const box = openModal(`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">미리보기 · 연수생에게 이렇게 보여요</h3><button class="btn sm" id="pvX">닫기</button></div><div id="pvP"></div>`, true);
+    const pl = createPlayer($('#pvP'), clone(E.prog));
+    pl.go(0,false);
+    $('#modal')._cleanup = () => pl.destroy();
+    $('#pvX').onclick = closeModal;
+  }
+  async function save(){
+    const meta = readMeta();
+    if (!meta.title){ toast('프로그램 제목을 먼저 적어 주세요.'); $('#eTitle').focus(); return; }
+    if (!E.prog.objects.length){ toast('코트에 강사나 연수생을 먼저 올려 주세요.'); return; }
+    let pw = E.pw;
+    if (APP) return saveApp(meta);
+    if (!pw){
+      pw = E.id
+        ? await askPassword({title:'저장하기', desc:'이 프로그램의 편집 비밀번호를 입력하세요.', okText:'저장'})
+        : await askPassword({title:'편집 비밀번호 정하기', desc:'나중에 이 프로그램을 고치거나 지울 때 쓰는 비밀번호예요. (4자 이상)<br>연수생은 비밀번호 없이 볼 수 있어요.', confirm2:true, okText:'저장'});
+      if (pw==null) return;
+    }
+    const btn = $('#eSave'); btn.disabled = true; btn.textContent = '저장 중…';
+    try {
+      const newId = await rpc('drill_save', {p_id:E.id, p_pw:pw, p_title:meta.title, p_author:meta.author, p_category:meta.category, p_description:meta.description, p_data:E.prog});
+      const wasNew = !E.id;
+      E.id = newId; E.pw = pw; sessionPw[newId] = pw; E.dirty = false; listCache = null;
+      clearTimeout(draftT); lsSet(DRAFT_KEY, null);
+      if (wasNew){ history.replaceState(null, '', '#edit='+newId); $('.ed-bar a').setAttribute('href', '#p='+newId); }
+      toast('저장했어요! 연수생 화면에 바로 보여요.');
+    } catch(e){
+      toast('저장하지 못했어요: '+e.message);
+      if (/비밀번호/.test(e.message)) E.pw = null;
+    } finally { btn.disabled = false; btn.textContent = '저장하기'; }
+  }
+  async function saveApp(meta){
+    const btn = $('#eSave'); btn.disabled = true; btn.textContent = '저장 중…';
+    try {
+      const d = await appApi('admin_drill_save', {id:E.id, title:meta.title, author:meta.author, category:meta.category, description:meta.description, data:E.prog});
+      if (!d.ok) throw new Error(d.message || '저장하지 못했어요.');
+      const wasNew = !E.id;
+      E.id = d.id; E.dirty = false; listCache = null; DRILL.clearCache(d.id);
+      clearTimeout(draftT); lsSet(DRAFT_KEY, null);
+      if (wasNew){ history.replaceState(null, '', '#edit='+d.id); $('.ed-bar a').setAttribute('href', '#p='+d.id); }
+      toast('저장했어요! 이제 [공지사항]에서 오늘의 프로그램에 연결할 수 있어요.');
+    } catch(e){ toast('저장하지 못했어요: '+e.message); }
+    finally { btn.disabled = false; btn.textContent = '저장하기'; }
+  }
+  async function del(){
+    if (APP){
+      if (!confirm(`"${readMeta().title || E.meta.title}" 훈련 프로그램을 지울까요? 공지에 연결해 둔 미리보기도 더 이상 열리지 않아요.`)) return;
+      const d = await appApi('admin_drill_delete', {id:E.id});
+      if (!d.ok) return toast(d.message || '지우지 못했어요.');
+      lsSet(DRAFT_KEY, null); listCache=null; toast('삭제했어요.'); location.hash = '#'; return;
+    }
+    const pw = await askPassword({title:'프로그램 삭제', desc:`<b>${esc(E.meta.title||readMeta().title)}</b> 프로그램을 지웁니다. 지우면 되돌릴 수 없어요.<br>편집 비밀번호를 입력하세요.`, okText:'삭제'});
+    if (pw==null) return;
+    try { await rpc('drill_delete', {p_id:E.id, p_pw:pw}); lsSet(DRAFT_KEY, null); listCache=null; toast('삭제했어요.'); location.hash = '#'; }
+    catch(e){ toast(e.message); }
+  }
+
+  /* --- 이벤트 연결 --- */
+  document.querySelectorAll('[data-add]').forEach(b=>b.onclick = () => addObject(b.dataset.add));
+  $('#eQueue').onclick = openQueueModal;
+  $('#eUndo').onclick = undo; $('#eRedo').onclick = redo;
+  $('#eCourt').onclick = e => { const b=e.target.closest('[data-court]'); if(!b || b.dataset.court===E.prog.court) return; snapshot(); E.prog.court=b.dataset.court; refresh(); changed(); };
+  $('#eSteps').onclick = e => { if (e.target.closest('#eAddStep2')) return addStep(); const b=e.target.closest('[data-k]'); if(!b) return; E.cur=+b.dataset.k; refresh(); };
+  $('#eAddStep').onclick = addStep;
+  $('#eRotate').onclick = rotateQueue;
+  $('#eStepDel').onclick = () => { if (E.prog.steps.length<=1) return; snapshot(); E.prog.steps.splice(E.cur,1); E.cur=Math.max(0,E.cur-1); refresh(); changed(); toast('단계를 지웠어요. 잘못 지웠으면 [되돌리기]를 누르세요.'); };
+  $('#eStepL').onclick = () => { if (E.cur<=1) return; snapshot(); const a=E.prog.steps; [a[E.cur-1],a[E.cur]]=[a[E.cur],a[E.cur-1]]; E.cur--; refresh(); changed(); };
+  $('#eStepR').onclick = () => { const a=E.prog.steps; if (E.cur===0||E.cur>=a.length-1) return; snapshot(); [a[E.cur+1],a[E.cur]]=[a[E.cur],a[E.cur+1]]; E.cur++; refresh(); changed(); };
+  $('#ePreview').onclick = preview;
+  $('#eSave').onclick = save;
+  if ($('#eDelete')) $('#eDelete').onclick = del;
+
+  function onKey(e){
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+    if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z' && !typing){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if ((e.key==='Delete'||e.key==='Backspace') && E.sel && !typing && $('#modal').classList.contains('hidden')){ e.preventDefault(); removeObject(E.sel); }
+    else if (!typing && $('#modal').classList.contains('hidden') && (e.key==='ArrowRight'||e.key==='ArrowLeft')){
+      const k = E.cur + (e.key==='ArrowRight'?1:-1); if (k>=0 && k<E.prog.steps.length){ E.cur=k; refresh(); }
+    }
+  }
+  document.addEventListener('keydown', onKey);
+  refresh();
+}
+
+checkApp().finally(route);
+}
+</script>
+</body>
+</html>
