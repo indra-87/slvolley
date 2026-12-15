@@ -19,6 +19,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script src="assets/lineup.js"></script>
+<script src="assets/drill.js"></script>
 <style>
 :root{--navy:#0B2A5E;--navy-2:#123671;--navy-3:#1E3D7A;--yellow:#F8BE34;--coral:#0B2A5E;--coral-d:#0B2A5E;--coral-l:#FFF1CC;--teal:#0F7A55;--teal-l:#D7F2E3;--amber-l:#FFF1CC;--info:#5B45C6;--info-l:#EFEBFC;--bg:#F3F5FA;--line:#E3E8F1;--text:#0B2A5E;--dim:#5B6478}
 *{box-sizing:border-box}
@@ -202,6 +203,7 @@ tr.hit td{background:#FFF7F4}
     <button data-t="videos">🎬 영상 자료실</button>
     <button data-t="logs">👀 열람 기록</button>
     <button data-t="notice">📢 공지사항</button>
+    <button data-t="drills">🏐 훈련 만들기</button>
     <button data-t="diary">📓 배구일기</button>
     <button data-t="balls">🏐 배구공</button>
     <button data-t="score">✨ 슬기 지수</button>
@@ -349,7 +351,15 @@ tr.hit td{background:#FFF7F4}
         <label class="lb">날짜 <span style="font-weight:400">(프로그램은 필수)</span><input id="nDate" type="date" class="field"></label>
       </div>
       <label class="lb" style="margin-top:8px">내용<textarea id="nBody" class="field" rows="9" maxlength="5000" placeholder="09:00~09:30  개회식 및 몸풀기&#10;09:30~11:00  선택연습 (리시브 / 수비 / 공격 / 세터)&#10;11:00~12:00  시스템훈련&#10;&#10;준비물: 실내화, 물"></textarea></label>
-      <button class="btn g sm" id="nTpl" style="margin-top:6px">⏱ 시간표 틀 넣기</button>
+      <div class="row" style="margin-top:6px;gap:6px">
+        <button class="btn g sm" id="nTpl">⏱ 시간표 틀 넣기</button>
+        <button class="btn g sm" id="nDrill">🏐 훈련 연결</button>
+      </div>
+      <p class="hint" style="margin-top:6px">훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
+      <div id="nPrev" class="hidden" style="margin-top:8px;background:#f6f8fc;border:1px dashed var(--line);border-radius:12px;padding:10px 12px">
+        <div class="hint" style="margin:0 0 6px;font-weight:700">연수생에게 이렇게 보여요</div>
+        <div id="nPrevBody" style="white-space:pre-wrap;font-size:14.5px;line-height:1.75"></div>
+      </div>
       <div class="lb" style="margin-top:10px">볼 수 있는 기수 <span style="font-weight:400">(아무것도 안 고르면 모든 기수)</span></div>
       <div class="batchchk" id="nBatches"></div>
       <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:700"><input type="checkbox" id="nPin"> 📌 맨 위에 고정</label>
@@ -365,6 +375,13 @@ tr.hit td{background:#FFF7F4}
       <textarea id="nText" class="field" rows="2" maxlength="300" placeholder="비우면 숨겨져요."></textarea>
       <button class="btn g" id="n1Save" style="margin-top:8px">저장</button>
       <div id="n1Msg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- 훈련 만들기 -->
+  <section class="wrap hidden" data-s="drills" style="max-width:1320px">
+    <div class="card" style="padding:0;overflow:hidden">
+      <iframe id="drFrame" title="훈련 만들기" style="width:100%;height:calc(100vh - 150px);min-height:680px;border:0;display:block;background:#f3f5fa"></iframe>
     </div>
   </section>
 
@@ -533,6 +550,7 @@ function showTab(t) {
   if (t === 'videos') loadVideos();
   if (t === 'logs') loadLogs();
   if (t === 'notice') loadNotices();
+  if (t === 'drills' && !$('drFrame').src) $('drFrame').src = 'drill.html?embed';
   if (t === 'diary') loadDiaryA();
   if (t === 'reviews') loadReviews();
   if (t === 'daily') loadDays();
@@ -891,7 +909,7 @@ let editN = null, NS = [];
 const kindOf = () => document.querySelector('input[name=nKind]:checked').value;
 function renderNBatches(sel = []) { $('nBatches').innerHTML = D.batches.map(b => `<label><input type="checkbox" value="${esc(b)}" ${sel.includes(b) ? 'checked' : ''}> ${esc(b)}</label>`).join(''); }
 $('nTpl').onclick = () => { if ($('nBody').value && !confirm('지금 내용 아래에 시간표 틀을 붙일까요?')) return; $('nBody').value += ($('nBody').value ? '\n\n' : '') + '09:00~09:30  \n09:30~10:30  \n10:40~12:00  \n12:00~13:00  점심\n13:00~14:30  \n14:40~16:00  \n\n준비물: \n장소: '; };
-function clearN() { editN = null; $('nfTitle').textContent = '새 글 쓰기'; $('nSave').textContent = '올리기'; ['nTitle', 'nDate', 'nBody'].forEach(i => $(i).value = ''); $('nPin').checked = false; document.querySelector('input[name=nKind][value=notice]').checked = true; renderNBatches(); }
+function clearN() { setTimeout(renderNPrev); editN = null; $('nfTitle').textContent = '새 글 쓰기'; $('nSave').textContent = '올리기'; ['nTitle', 'nDate', 'nBody'].forEach(i => $(i).value = ''); $('nPin').checked = false; document.querySelector('input[name=nKind][value=notice]').checked = true; renderNBatches(); }
 $('nClear').onclick = () => { clearN(); say('nMsg', ''); };
 $('nSave').onclick = async () => {
   const kind = kindOf();
@@ -915,7 +933,7 @@ async function loadNotices() {
     tr.querySelector('[data-a=e]').onclick = () => {
       editN = n.id; $('nfTitle').textContent = '글 수정'; $('nSave').textContent = '수정 저장';
       document.querySelector(`input[name=nKind][value=${n.kind}]`).checked = true;
-      $('nTitle').value = n.title; $('nDate').value = n.date || ''; $('nBody').value = n.body; $('nPin').checked = n.pinned; renderNBatches(n.batches);
+      $('nTitle').value = n.title; $('nDate').value = n.date || ''; $('nBody').value = n.body; $('nPin').checked = n.pinned; renderNBatches(n.batches); renderNPrev();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
     tr.querySelector('[data-a=d]').onclick = async () => { if (confirm(`"${n.title}" 글을 삭제할까요?`)) { await api('admin_notice_delete', { id: n.id }); loadNotices(); } };
@@ -923,6 +941,27 @@ async function loadNotices() {
   });
 }
 $('nReload').onclick = loadNotices;
+// 오늘의 프로그램에 훈련 연결: 커서가 있는 줄 끝에 [[훈련:번호 제목]] 을 붙임 → 연수생 화면에서 [▶ 미리보기] 버튼
+function renderNPrev() {
+  const v = $('nBody').value, on = !!window.DRILL && DRILL.hasToken(v);
+  $('nPrev').classList.toggle('hidden', !on);
+  $('nPrevBody').innerHTML = on ? DRILL.renderText(v) : '';
+}
+$('nBody').addEventListener('input', renderNPrev);
+$('nDrill').onclick = async () => {
+  if (!window.DRILL) return alert('훈련 기능을 불러오지 못했어요. 새로고침해 주세요.');
+  const ta = $('nBody'), pos = ta.selectionStart ?? ta.value.length;
+  const x = await DRILL.pick();
+  if (!x) return;
+  const v = ta.value;
+  let end = v.indexOf('\n', pos); if (end < 0) end = v.length;
+  const line = v.slice(v.lastIndexOf('\n', pos - 1) + 1, end);
+  const ins = (line.trim() ? ' ' : x.title + ' ') + DRILL.tokenFor(x.id, x.title);
+  ta.value = v.slice(0, end) + ins + v.slice(end);
+  ta.focus(); ta.selectionStart = ta.selectionEnd = end + ins.length;
+  if (kindOf() !== 'program') document.querySelector('input[name=nKind][value=program]').checked = true;
+  renderNPrev();
+};
 
 /* ---------------- 배구일기 ---------------- */
 let DE = [];

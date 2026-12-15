@@ -1,0 +1,449 @@
+/* 슬기로운 배구생활 · 훈련 프로그램 공통 엔진 (assets/drill.js)
+   - 코트·강사·연수생·공 그리기, 단계별 애니메이션 재생기
+   - 훈련 미리보기 창 (DRILL.open), 훈련 고르기 창 (DRILL.pick)
+   - 공지 글 속 [[훈련:번호 제목]] 표시를 [미리보기] 버튼으로 바꾸기 (DRILL.renderText)
+   drill.html(만들기), index.html(연수생), admin.html(강사)에서 함께 씁니다. */
+(function () {
+  const SB_URL = 'https://pqjuvuflinnrpemqcafl.supabase.co';
+  const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxanV2dWZsaW5ucnBlbXFjYWZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg0NzAzMjQsImV4cCI6MjA5NDA0NjMyNH0.E4sJv1gM9TbWG-2o90aH8wJXZMLRY_uLQ9fgWARX1Ro';
+
+  const COLORS = { coach: '#e11d48', player: '#2563eb', ball: '#d97706', cone: '#f97316' };
+  const TYPE_NAME = { coach: '강사', player: '연수생', ball: '공', cone: '콘' };
+  const ACTIONS = ['이동', '달리기', '리시브 준비', '언더 패스', '오버 패스', '공 던져주기', '토스', '스파이크', '서브', '블로킹', '디그', '공 줍기', '대기'];
+  const ARCS = { high: { h: 2.4, name: '높게' }, mid: { h: 1.2, name: '보통' }, line: { h: 0, name: '직선(강하게)' } };
+  const BENDS = { 0: '직선', 1.3: '왼쪽으로 돌아서', '-1.3': '오른쪽으로 돌아서' };
+  const VIEWS = { full: { x: -1.4, y: -2.0, w: 20.8, h: 13.0, name: '전체 코트' }, half: { x: 6.6, y: -2.0, w: 13.0, h: 13.0, name: '반쪽 코트' } };
+  const CATS = ['리시브', '토스', '스파이크', '서브', '블로킹', '수비', '워밍업', '게임', '기타'];
+  const DURS = { 0.9: '빠르게', 1.4: '보통', 2.2: '천천히' };
+  const TOKEN = /\[\[훈련:(\d+)[^\]]*\]\]/g;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+  /* ---------- 서버 읽기·쓰기 (공개 함수) ---------- */
+  async function rpc(fn, args = {}) {
+    let r;
+    try {
+      r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY },
+        body: JSON.stringify(args)
+      });
+    } catch (e) { throw new Error('서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.'); }
+    const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+    if (!r.ok) throw new Error((j && (j.message || j.hint)) || ('서버 오류 (' + r.status + ')'));
+    return j;
+  }
+  const cache = {};
+  async function get(id) {
+    if (cache[id]) return cache[id];
+    const rows = await rpc('drill_get', { p_id: +id });
+    if (!rows || !rows.length) throw new Error('이 훈련 프로그램을 찾을 수 없어요. 삭제되었을 수 있어요.');
+    const d = rows[0]; d.data = normalize(d.data);
+    return (cache[id] = d);
+  }
+  const list = () => rpc('drill_list');
+
+  function normalize(prog) {
+    prog = prog || {};
+    prog.v = 1;
+    prog.court = VIEWS[prog.court] ? prog.court : 'full';
+    prog.objects = Array.isArray(prog.objects) ? prog.objects : [];
+    prog.steps = Array.isArray(prog.steps) && prog.steps.length ? prog.steps : [{ caption: '', dur: 1.4, pos: {}, act: {}, arc: {}, bend: {} }];
+    prog.steps.forEach(s => { s.pos = s.pos || {}; s.act = s.act || {}; s.arc = s.arc || {}; s.bend = s.bend || {}; s.dur = +s.dur || 1.4; s.caption = s.caption || ''; });
+    if (prog.queue && !(prog.queue.slots && prog.queue.slots.length)) prog.queue = null;
+    return prog;
+  }
+
+  /* ---------- 예시 프로그램 ---------- */
+  function sampleProgram() {
+    const coach = { x: 7.4, y: 4.5 }, hand = { x: 7.78, y: 4.12 }, recv = { x: 11.8, y: 4.5 }, recvHand = { x: 11.42, y: 4.12 };
+    const slots = [{ x: 14, y: 4.5 }, { x: 15, y: 4.5 }, { x: 16, y: 4.5 }, { x: 17, y: 4.5 }];
+    let prev = { c: coach, p1: slots[0], p2: slots[1], p3: slots[2], p4: slots[3], b1: hand, k1: { x: 11.8, y: 3.2 }, k2: { x: 11.8, y: 5.8 } };
+    const S = (caption, patch, act = {}, arc = {}, bend = {}) => { const pos = clone(prev); Object.assign(pos, clone(patch)); prev = pos; return { caption, dur: 1.4, pos, act, arc, bend }; };
+    const steps = [
+      S('시작 대형: 강사는 네트 건너편, 연수생은 한 줄로 섭니다.', {}),
+      S('1번이 앞으로 나와 리시브 자세로 준비합니다.', { p1: recv }, { p1: '이동' }),
+      S('강사가 1번에게 공을 던져줍니다.', { b1: recvHand }, { c: '공 던져주기', p1: '리시브 준비' }, { b1: 'high' }),
+      S('1번이 언더 패스로 강사에게 공을 돌려보냅니다.', { b1: hand }, { p1: '언더 패스' }, { b1: 'high' }),
+      S('1번은 줄 맨 뒤로 가고, 나머지는 한 칸씩 앞으로 옵니다.', { p1: slots[3], p2: slots[0], p3: slots[1], p4: slots[2] }, { p1: '맨 뒤로' }, {}, { p1: 1.3 }),
+      S('2번이 앞으로 나와 리시브 준비.', { p2: recv }, { p2: '이동' }),
+      S('강사가 2번에게 공을 던져줍니다. 같은 방법으로 계속 반복!', { b1: recvHand }, { c: '공 던져주기', p2: '리시브 준비' }, { b1: 'high' })
+    ];
+    return normalize({
+      court: 'full',
+      objects: [
+        { id: 'c', type: 'coach', label: '강사' },
+        { id: 'p1', type: 'player', label: '1' }, { id: 'p2', type: 'player', label: '2' }, { id: 'p3', type: 'player', label: '3' }, { id: 'p4', type: 'player', label: '4' },
+        { id: 'b1', type: 'ball', label: '' }, { id: 'k1', type: 'cone', label: '' }, { id: 'k2', type: 'cone', label: '' }
+      ],
+      queue: { slots, members: ['p1', 'p2', 'p3', 'p4'] },
+      steps
+    });
+  }
+  const SAMPLE = {
+    id: 'sample', title: '예시) 줄 서서 차례로 언더 리시브', author: '예시', category: '리시브',
+    description: '강사가 던져준 공을 앞사람이 언더 패스로 돌려보내고, 받은 사람은 줄 맨 뒤로 갑니다.\n처음 만드는 강사님은 이 예시를 복사해서 고쳐 보세요.', data: sampleProgram()
+  };
+
+  /* ---------- 그리기 ---------- */
+  const NS = 'http://www.w3.org/2000/svg';
+  function S(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  let svgSeq = 0;
+  function makeSvg() {
+    const svg = S('svg', {});
+    const pre = 'drm' + (svgSeq++);
+    const defs = S('defs', {}, svg);
+    for (const k of ['coach', 'player', 'ball']) {
+      const m = S('marker', { id: pre + k, viewBox: '0 0 10 10', refX: '6', refY: '5', markerWidth: '4.2', markerHeight: '4.2', orient: 'auto' }, defs);
+      S('path', { d: 'M0,0 L10,5 L0,10 z', fill: COLORS[k] }, m);
+    }
+    svg._pre = pre;
+    svg._g = { court: S('g', {}, svg), slots: S('g', {}, svg), trails: S('g', {}, svg), objs: S('g', {}, svg), badges: S('g', { 'pointer-events': 'none' }, svg) };
+    svg._view = null;
+    return svg;
+  }
+  function drawCourt(svg, court) {
+    if (svg._view === court) return;
+    svg._view = court;
+    const v = VIEWS[court], g = svg._g.court; g.innerHTML = '';
+    svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+    S('rect', { x: -10, y: -10, width: 40, height: 30, fill: '#24606d' }, g);
+    S('rect', { x: 0, y: 0, width: 18, height: 9, fill: '#e49b55' }, g);
+    const L = { stroke: '#fff', 'stroke-width': .08, fill: 'none' };
+    S('rect', { x: 0, y: 0, width: 18, height: 9, ...L }, g);
+    S('line', { x1: 6, y1: 0, x2: 6, y2: 9, ...L }, g);
+    S('line', { x1: 12, y1: 0, x2: 12, y2: 9, ...L }, g);
+    for (const x of [6, 12]) for (const s of [-1, 1]) { const y0 = s < 0 ? 0 : 9; S('line', { x1: x, y1: y0 + s * .25, x2: x, y2: y0 + s * 1.75, stroke: '#fff', 'stroke-width': .06, 'stroke-dasharray': '.15 .2' }, g); }
+    S('line', { x1: 9, y1: -1, x2: 9, y2: 10, stroke: '#0f172a', 'stroke-width': .07 }, g);
+    S('line', { x1: 9, y1: -1, x2: 9, y2: 10, stroke: '#f8fafc', 'stroke-width': .18, 'stroke-dasharray': '.06 .1', opacity: .55 }, g);
+    for (const y of [-1, 10]) S('circle', { cx: 9, cy: y, r: .2, fill: '#0f172a' }, g);
+    const t = S('text', { x: 9, y: -1.45, 'font-size': .42, fill: 'rgba(255,255,255,.7)', 'text-anchor': 'middle', 'font-weight': 700 }, g); t.textContent = '네트';
+  }
+  function bendCtrl(a, b, bend) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+    return { x: (a.x + b.x) / 2 + (dy / L) * bend * 2, y: (a.y + b.y) / 2 - (dx / L) * bend * 2 };
+  }
+  function stateAt(prog, i, t, o) {
+    const s = prog.steps[i], b = s.pos[o.id] || { x: 9, y: 4.5 };
+    const p = i > 0 ? (prog.steps[i - 1].pos[o.id] || b) : null;
+    if (!p || t >= 1) return { x: b.x, y: b.y, lift: 0 };
+    const d = dist(p, b);
+    if (o.type === 'ball') {
+      const h = d < 0.3 ? 0 : Math.min(ARCS[s.arc[o.id] || 'mid'].h, d * 0.9);
+      return { x: p.x + (b.x - p.x) * t, y: p.y + (b.y - p.y) * t, lift: h * 4 * t * (1 - t) };
+    }
+    const e = ease(t), bend = +s.bend[o.id] || 0;
+    if (bend && d > 0.3) {
+      const c = bendCtrl(p, b, bend), u = 1 - e;
+      return { x: u * u * p.x + 2 * u * e * c.x + e * e * b.x, y: u * u * p.y + 2 * u * e * c.y + e * e * b.y, lift: 0 };
+    }
+    return { x: p.x + (b.x - p.x) * e, y: p.y + (b.y - p.y) * e, lift: 0 };
+  }
+  const labelSize = t => { const n = [...String(t)].length; return n >= 3 ? .27 : n === 2 ? .33 : .44; };
+
+  function renderScene(svg, prog, i, t, opt = {}) {
+    drawCourt(svg, prog.court);
+    const G = svg._g, s = prog.steps[i], prev = i > 0 ? prog.steps[i - 1] : null;
+    G.trails.innerHTML = ''; G.objs.innerHTML = ''; G.badges.innerHTML = ''; G.slots.innerHTML = '';
+    if (opt.editable && prog.queue) {
+      prog.queue.slots.forEach((q, k) => {
+        S('circle', { cx: q.x, cy: q.y, r: .5, fill: 'none', stroke: 'rgba(255,255,255,.55)', 'stroke-width': .04, 'stroke-dasharray': '.1 .1' }, G.slots);
+        if (k === 0) { const e = S('text', { x: q.x, y: q.y + .95, 'font-size': .3, fill: 'rgba(255,255,255,.85)', 'text-anchor': 'middle', 'font-weight': 700 }, G.slots); e.textContent = '줄 맨 앞'; }
+      });
+    }
+    if (opt.trails && prev) {
+      for (const o of prog.objects) {
+        const a = prev.pos[o.id], b = s.pos[o.id];
+        if (!a || !b || dist(a, b) < 0.15 || o.type === 'cone') continue;
+        const k = o.type, col = COLORS[k];
+        if (o.type === 'ball') {
+          const h = Math.min(ARCS[s.arc[o.id] || 'mid'].h, dist(a, b) * 0.9);
+          const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - h * 2 };
+          S('path', { d: `M${a.x},${a.y} Q${c.x},${c.y} ${b.x},${b.y}`, fill: 'none', stroke: col, 'stroke-width': .09, 'marker-end': `url(#${svg._pre}ball)`, opacity: .95 }, G.trails);
+          S('circle', { cx: a.x, cy: a.y, r: .16, fill: 'none', stroke: col, 'stroke-width': .05, 'stroke-dasharray': '.06 .06' }, G.trails);
+        } else {
+          const d = dist(a, b), bend = +s.bend[o.id] || 0;
+          let path;
+          if (bend) {
+            const c = bendCtrl(a, b, bend);
+            const dc = dist(c, b), b2 = { x: b.x + (c.x - b.x) * .55 / dc, y: b.y + (c.y - b.y) * .55 / dc };
+            const da = dist(c, a), a3 = { x: a.x + (c.x - a.x) * .47 / da, y: a.y + (c.y - a.y) * .47 / da };
+            path = `M${a3.x},${a3.y} Q${c.x},${c.y} ${b2.x},${b2.y}`;
+          } else {
+            const a2 = { x: a.x + (b.x - a.x) * .47 / d, y: a.y + (b.y - a.y) * .47 / d };
+            const b2 = { x: b.x - (b.x - a.x) * .55 / d, y: b.y - (b.y - a.y) * .55 / d };
+            path = `M${a2.x},${a2.y} L${b2.x},${b2.y}`;
+          }
+          S('circle', { cx: a.x, cy: a.y, r: .45, fill: col, opacity: .18, stroke: col, 'stroke-width': .04, 'stroke-dasharray': '.08 .08' }, G.trails);
+          S('path', { d: path, fill: 'none', stroke: col, 'stroke-width': .09, 'stroke-dasharray': '.22 .14', 'marker-end': `url(#${svg._pre}${k})` }, G.trails);
+        }
+      }
+    }
+    const order = { cone: 0, coach: 1, player: 1, ball: 2 };
+    for (const o of [...prog.objects].sort((a, b) => order[a.type] - order[b.type])) {
+      const st = stateAt(prog, i, t, o);
+      const g = S('g', { 'data-id': o.id, transform: `translate(${st.x},${st.y})`, style: opt.editable ? 'cursor:grab' : '' }, G.objs);
+      const sel = opt.selected === o.id;
+      if (o.type === 'cone') {
+        S('ellipse', { cx: 0, cy: .22, rx: .32, ry: .1, fill: 'rgba(0,0,0,.2)' }, g);
+        S('path', { d: 'M0,-.36 L.3,.22 L-.3,.22 Z', fill: COLORS.cone, stroke: '#fff', 'stroke-width': .05, 'stroke-linejoin': 'round' }, g);
+        S('line', { x1: -.15, y1: -.05, x2: .15, y2: -.05, stroke: '#fff', 'stroke-width': .06 }, g);
+        if (sel) S('circle', { r: .5, fill: 'none', stroke: '#fff', 'stroke-width': .05, 'stroke-dasharray': '.08 .06' }, g);
+      } else if (o.type === 'ball') {
+        if (st.lift > 0.02) S('ellipse', { cx: 0, cy: .12, rx: .2, ry: .08, fill: 'rgba(0,0,0,' + (.3 - .06 * st.lift) + ')' }, g);
+        const bg = S('g', { transform: `translate(0,${-st.lift}) scale(${1 + st.lift * .13})` }, g);
+        S('circle', { r: .23, fill: '#fde047', stroke: '#1e3a8a', 'stroke-width': .045 }, bg);
+        S('path', { d: 'M-.2,-.1 Q0,0 .12,.19 M-.05,-.22 Q.06,.0 .22,.06 M-.21,.08 Q-.05,.06 .0,.23', fill: 'none', stroke: '#1e3a8a', 'stroke-width': .035 }, bg);
+        if (sel) S('circle', { r: .36, fill: 'none', stroke: '#fff', 'stroke-width': .05, 'stroke-dasharray': '.08 .06' }, g);
+      } else {
+        S('ellipse', { cx: 0, cy: .36, rx: .42, ry: .12, fill: 'rgba(0,0,0,.18)' }, g);
+        if (sel) S('circle', { r: .62, fill: 'none', stroke: '#fff', 'stroke-width': .06, 'stroke-dasharray': '.12 .08' }, g);
+        S('circle', { r: .45, fill: COLORS[o.type], stroke: '#fff', 'stroke-width': .07 }, g);
+        const tx = S('text', { x: 0, y: 0, 'font-size': labelSize(o.label), 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#fff', 'font-weight': 800 }, g);
+        tx.textContent = o.label;
+      }
+      const act = s.act[o.id];
+      if (act && o.type !== 'cone' && o.type !== 'ball') {
+        const w = [...act].length * .33 + .4, y = st.y - .92;
+        S('rect', { x: st.x - w / 2, y: y - .24, width: w, height: .48, rx: .16, fill: '#0f172a', opacity: .86 }, G.badges);
+        S('path', { d: `M${st.x - .1},${y + .24} L${st.x},${y + .38} L${st.x + .1},${y + .24} Z`, fill: '#0f172a', opacity: .86 }, G.badges);
+        const e = S('text', { x: st.x, y: y + .01, 'font-size': .3, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#fff', 'font-weight': 700 }, G.badges);
+        e.textContent = act;
+      }
+    }
+  }
+  function legendHtml(prog) {
+    const has = t => prog.objects.some(o => o.type === t), p = [];
+    if (has('coach')) p.push(`<span><i class="dr-dot" style="background:${COLORS.coach}"></i>강사</span>`);
+    if (has('player')) p.push(`<span><i class="dr-dot" style="background:${COLORS.player}"></i>연수생</span>`);
+    if (has('ball')) p.push(`<span><i class="dr-dot" style="background:#fde047;box-shadow:inset 0 0 0 2px #1e3a8a"></i>공</span>`);
+    if (has('cone')) p.push(`<span><i class="dr-dot" style="background:${COLORS.cone};border-radius:2px"></i>콘</span>`);
+    p.push(`<span>- - → 사람 이동</span><span style="color:${COLORS.ball}">⌒→ 공 이동</span>`);
+    return p.join('');
+  }
+
+  /* ---------- 스타일 (한 번만 넣음) ---------- */
+  const CSS = `
+.dr-stage{position:relative;background:#24606d;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.dr-stage svg{display:block;width:100%;height:auto}
+.dr-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:#6b7280;margin-top:8px;align-items:center}
+.dr-legend span{display:inline-flex;align-items:center;gap:5px}
+.dr-dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+.dr-cap{background:#fff;border:1px solid #e2e6ef;border-radius:12px;padding:11px 13px;margin-top:10px;display:flex;gap:10px;align-items:flex-start;min-height:50px}
+.dr-cap .n{flex:none;background:#0B2A5E;color:#fff;border-radius:8px;padding:3px 9px;font-weight:800;font-size:13px;margin-top:1px}
+.dr-cap .c{font-size:16px;line-height:1.5;font-weight:600;color:#111827}
+.dr-prog{display:flex;gap:3px;margin-top:10px}
+.dr-prog button{flex:1;height:10px;border:0;border-radius:4px;background:#d9deea;padding:0;position:relative;overflow:hidden;cursor:pointer}
+.dr-prog button i{position:absolute;left:0;top:0;bottom:0;background:#F8BE34;width:0}
+.dr-ctl{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.dr-ctl .sep{flex:1}
+.dr-b{border:1px solid #e2e6ef;background:#fff;color:#111827;border-radius:10px;padding:8px 12px;font:inherit;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;min-height:40px}
+.dr-b:disabled{opacity:.4;cursor:default}
+.dr-b.pri{background:#0B2A5E;border-color:#0B2A5E;color:#fff}
+.dr-b.acc{background:#F8BE34;border-color:#F8BE34;color:#0B2A5E;min-width:122px;justify-content:center}
+.dr-b.sm{padding:6px 10px;font-size:13px;min-height:34px}
+.dr-sp{display:inline-flex;border:1px solid #e2e6ef;border-radius:10px;overflow:hidden;background:#fff}
+.dr-sp button{border:0;background:transparent;padding:7px 10px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;color:#111827}
+.dr-sp button.on{background:#0B2A5E;color:#fff}
+.dr-loop{font-size:13px;display:flex;align-items:center;gap:5px;color:#374151}
+.dr-pv{display:inline-flex!important;align-items:center;gap:4px;background:#0B2A5E!important;color:#F8BE34!important;border-radius:999px;padding:2px 10px 2px 8px!important;font-size:12.5px;font-weight:800;cursor:pointer;vertical-align:1px;margin:0 2px;line-height:1.6;white-space:nowrap;user-select:none}
+.dr-pv:hover,.dr-pv:focus-visible{background:#123671;outline:2px solid #F8BE34;outline-offset:1px}
+.dr-ov{position:fixed;inset:0;background:rgba(11,22,45,.62);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;font-family:inherit}
+.dr-box{background:#f3f5fa;border-radius:18px;width:100%;max-width:880px;max-height:94vh;overflow:auto;padding:16px;color:#111827;text-align:left}
+.dr-hd{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
+.dr-hd .t{flex:1;min-width:0}
+.dr-hd .cat{display:inline-block;font-size:12px;font-weight:800;color:#7A5C00;background:#FFF1CC;border-radius:6px;padding:2px 8px}
+.dr-hd h3{margin:4px 0 2px;font-size:19px;line-height:1.3}
+.dr-hd .m{font-size:13px;color:#6b7280}
+.dr-desc{margin:0 0 10px;font-size:14px;line-height:1.6;white-space:pre-wrap;color:#374151}
+.dr-x{border:0;background:#fff;border-radius:10px;width:40px;height:40px;font-size:20px;cursor:pointer;flex:none;color:#111827}
+.dr-steps{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
+.dr-steps li{display:flex;gap:9px;padding:7px 8px;border-radius:9px;cursor:pointer;font-size:14px;line-height:1.45}
+.dr-steps li:hover{background:#e9edf6}
+.dr-steps li.on{background:#e3e9f8}
+.dr-steps li b{flex:none;width:24px;height:24px;border-radius:7px;background:#e4e8f1;display:grid;place-items:center;font-size:12.5px}
+.dr-steps li.on b{background:#0B2A5E;color:#fff}
+.dr-pick-it{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #e2e6ef;border-radius:12px;padding:10px 12px;margin-top:8px}
+.dr-pick-it .t{flex:1;min-width:0}
+.dr-pick-it b{display:block;font-size:15px}
+.dr-pick-it span{font-size:12.5px;color:#6b7280}
+.dr-in{width:100%;border:1px solid #e2e6ef;border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;background:#fff}
+.dr-msg{padding:28px 10px;text-align:center;color:#6b7280}
+@media (max-width:600px){.dr-ctl .sep{display:none}.dr-box{padding:12px;border-radius:14px}.dr-cap .c{font-size:15px}}
+@media (prefers-reduced-motion:reduce){.dr-pv{transition:none}}`;
+  function css() { if (document.getElementById('dr-css')) return; const s = document.createElement('style'); s.id = 'dr-css'; s.textContent = CSS; document.head.appendChild(s); }
+
+  /* ---------- 재생기 ---------- */
+  function createPlayer(root, prog) {
+    css();
+    root.innerHTML = `
+      <div class="dr-stage"></div>
+      <div class="dr-legend"></div>
+      <div class="dr-cap"><span class="n"></span><span class="c"></span></div>
+      <div class="dr-prog"></div>
+      <div class="dr-ctl">
+        <button class="dr-b sm" data-a="first" title="처음으로">⏮ 처음</button>
+        <button class="dr-b" data-a="prev">◀ 이전</button>
+        <button class="dr-b acc" data-a="play"></button>
+        <button class="dr-b" data-a="next">다음 ▶</button>
+        <button class="dr-b sm" data-a="again" title="이 단계 움직임 다시 보기">↻ 다시</button>
+        <span class="sep"></span>
+        <span class="dr-sp">${[0.5, 1, 1.5].map(v => `<button data-sp="${v}">${v}배</button>`).join('')}</span>
+        <label class="dr-loop"><input type="checkbox" data-a="loop"> 반복</label>
+      </div>`;
+    const q = s => root.querySelector(s);
+    const svg = makeSvg(); q('.dr-stage').appendChild(svg);
+    q('.dr-legend').innerHTML = legendHtml(prog);
+    const n = prog.steps.length;
+    q('.dr-prog').innerHTML = prog.steps.map((_, k) => `<button data-k="${k}" title="${k + 1}단계"><i></i></button>`).join('');
+    const st = { i: 0, t: 1, playing: false, mode: 'all', phase: 'hold', hold: 0, speed: 1, loop: false, last: 0, raf: 0, onStep: null };
+    function draw() {
+      renderScene(svg, prog, st.i, st.t, { trails: !st.playing || st.phase === 'hold' });
+      q('.dr-cap .n').textContent = `${st.i + 1} / ${n}`;
+      q('.dr-cap .c').textContent = prog.steps[st.i].caption || (st.i === 0 ? '시작 위치' : '');
+      [...q('.dr-prog').children].forEach((b, k) => { b.firstChild.style.width = k < st.i ? '100%' : k > st.i ? '0' : (st.i === 0 ? 100 : Math.round(st.t * 100)) + '%'; });
+      q('[data-a=play]').textContent = st.playing && st.mode === 'all' ? '❚❚ 멈춤' : '▶ 전체 재생';
+      q('[data-a=prev]').disabled = st.i === 0;
+      q('[data-a=next]').disabled = st.i === n - 1 && !st.playing;
+      root.querySelectorAll('[data-sp]').forEach(b => b.classList.toggle('on', +b.dataset.sp === st.speed));
+      if (st.onStep) st.onStep(st.i);
+    }
+    function loop(ts) {
+      const dt = st.last ? Math.min(.05, (ts - st.last) / 1000) : 0; st.last = ts;
+      if (st.playing) {
+        if (st.phase === 'move') {
+          st.t += dt * st.speed / (prog.steps[st.i].dur || 1.4);
+          if (st.t >= 1) { st.t = 1; if (st.mode === 'step') st.playing = false; else { st.phase = 'hold'; st.hold = 0.8; } }
+        } else {
+          st.hold -= dt * st.speed;
+          if (st.hold <= 0) {
+            if (st.i < n - 1) { st.i++; st.t = 0; st.phase = 'move'; }
+            else if (st.loop) { st.i = 0; st.t = 1; st.phase = 'hold'; st.hold = 1.2; }
+            else st.playing = false;
+          }
+        }
+        draw();
+      }
+      st.raf = requestAnimationFrame(loop);
+    }
+    function go(k, animate) {
+      st.i = Math.max(0, Math.min(n - 1, k));
+      if (animate && st.i > 0) { st.t = 0; st.phase = 'move'; st.playing = true; st.mode = 'step'; }
+      else { st.t = 1; st.playing = false; }
+      draw();
+    }
+    function playAll() {
+      if (st.playing && st.mode === 'all') { st.playing = false; draw(); return; }
+      if (st.i === n - 1 && st.t >= 1) { st.i = 0; st.t = 1; }
+      st.mode = 'all'; st.playing = true;
+      if (st.t >= 1) { st.phase = 'hold'; st.hold = st.i === 0 ? 1.0 : 0.3; } else st.phase = 'move';
+      draw();
+    }
+    root.addEventListener('click', e => {
+      const a = e.target.closest('[data-a]')?.dataset.a, sp = e.target.closest('[data-sp]'), pk = e.target.closest('.dr-prog [data-k]');
+      if (sp) { st.speed = +sp.dataset.sp; draw(); return; }
+      if (pk) { go(+pk.dataset.k, true); return; }
+      if (a === 'play') playAll();
+      else if (a === 'next') go(st.i + 1, true);
+      else if (a === 'prev') go(st.i - 1, false);
+      else if (a === 'first') go(0, false);
+      else if (a === 'again') go(st.i, true);
+    });
+    q('[data-a=loop]').addEventListener('change', e => { st.loop = e.target.checked; });
+    draw();
+    st.raf = requestAnimationFrame(loop);
+    return { go, st, draw, destroy() { cancelAnimationFrame(st.raf); } };
+  }
+
+  /* ---------- 미리보기 창 ---------- */
+  function overlay(html) {
+    css();
+    const ov = document.createElement('div'); ov.className = 'dr-ov';
+    ov.innerHTML = `<div class="dr-box" role="dialog" aria-modal="true">${html}</div>`;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    let onClose = null;
+    const close = () => { if (onClose) onClose(); ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', key); };
+    const key = e => { if (e.key === 'Escape') close(); };
+    ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    document.addEventListener('keydown', key);
+    document.body.appendChild(ov);
+    return { el: ov.firstChild, close, set onClose(f) { onClose = f; } };
+  }
+  async function open(idOrDrill) {
+    const o = overlay(`<div class="dr-hd"><div class="t"><h3>훈련 프로그램</h3></div><button class="dr-x" aria-label="닫기">✕</button></div><div class="dr-msg">불러오는 중…</div>`);
+    o.el.querySelector('.dr-x').onclick = o.close;
+    let d;
+    try { d = typeof idOrDrill === 'object' ? idOrDrill : (String(idOrDrill) === 'sample' ? SAMPLE : await get(idOrDrill)); }
+    catch (e) { o.el.querySelector('.dr-msg').textContent = e.message; return; }
+    if (!o.el.isConnected) return;
+    o.el.innerHTML = `
+      <div class="dr-hd"><div class="t"><span class="cat">${esc(d.category)}</span><h3>${esc(d.title)}</h3><div class="m">${d.author ? esc(d.author) + ' · ' : ''}${d.data.steps.length}단계</div></div><button class="dr-x" aria-label="닫기">✕</button></div>
+      ${d.description ? `<p class="dr-desc">${esc(d.description)}</p>` : ''}
+      <div class="dr-pl"></div>
+      <ol class="dr-steps">${d.data.steps.map((s, k) => `<li data-k="${k}"><b>${k + 1}</b><span>${esc(s.caption || (k === 0 ? '시작 위치' : '(설명 없음)'))}</span></li>`).join('')}</ol>`;
+    o.el.querySelector('.dr-x').onclick = o.close;
+    const pl = createPlayer(o.el.querySelector('.dr-pl'), d.data);
+    pl.st.onStep = k => o.el.querySelectorAll('.dr-steps li').forEach((li, j) => li.classList.toggle('on', j === k));
+    pl.draw();
+    o.el.querySelector('.dr-steps').onclick = e => { const li = e.target.closest('li'); if (li) pl.go(+li.dataset.k, true); };
+    o.onClose = () => pl.destroy();
+    setTimeout(() => pl.st.i === 0 && !pl.st.playing && o.el.querySelector('[data-a=play]')?.click(), 500);
+  }
+
+  /* ---------- 훈련 고르기 창 (강사용) ---------- */
+  function pick() {
+    return new Promise(async res => {
+      const o = overlay(`<div class="dr-hd"><div class="t"><h3>연결할 훈련 프로그램 고르기</h3><div class="m">고른 훈련은 연수생에게 [▶ 미리보기] 버튼으로 보여요.</div></div><button class="dr-x" aria-label="닫기">✕</button></div>
+        <input class="dr-in" placeholder="제목·분류·강사 이름으로 찾기"><div class="dr-list"><div class="dr-msg">불러오는 중…</div></div>`);
+      let done = false;
+      const finish = v => { if (done) return; done = true; o.close(); res(v); };
+      o.onClose = () => { if (!done) { done = true; res(null); } };
+      o.el.querySelector('.dr-x').onclick = () => finish(null);
+      let items = [];
+      try { items = await list(); } catch (e) { o.el.querySelector('.dr-list').innerHTML = `<div class="dr-msg">${esc(e.message)}</div>`; return; }
+      const box = o.el.querySelector('.dr-list'), inp = o.el.querySelector('.dr-in');
+      const draw = () => {
+        const q = inp.value.trim().toLowerCase();
+        const sh = items.filter(x => !q || [x.title, x.category, x.author].join(' ').toLowerCase().includes(q));
+        box.innerHTML = sh.length ? sh.map(x => `<div class="dr-pick-it"><div class="t"><b>${esc(x.title)}</b><span>${esc(x.category)} · ${x.author ? esc(x.author) + ' · ' : ''}${x.step_count}단계</span></div>
+            <button class="dr-b sm" data-v="${x.id}">미리보기</button><button class="dr-b sm pri" data-s="${x.id}">연결</button></div>`).join('')
+          : `<div class="dr-msg">${items.length ? '찾는 훈련이 없어요.' : '아직 만든 훈련 프로그램이 없어요. [🏐 훈련 만들기] 탭에서 먼저 만들어 주세요.'}</div>`;
+      };
+      box.onclick = e => {
+        const v = e.target.closest('[data-v]'), s = e.target.closest('[data-s]');
+        if (v) open(+v.dataset.v);
+        if (s) { const x = items.find(i => i.id === +s.dataset.s); finish({ id: x.id, title: x.title }); }
+      };
+      inp.oninput = draw; draw(); inp.focus();
+    });
+  }
+
+  /* ---------- 글 속 [[훈련:번호]] → [미리보기] ---------- */
+  const tokenFor = (id, title) => `[[훈련:${id} ${String(title || '').replace(/[\[\]]/g, '').slice(0, 40)}]]`;
+  function renderText(text) {
+    css();
+    return esc(text).replace(TOKEN, (_, id) => `<span class="dr-pv" role="button" tabindex="0" data-drill="${id}">▶ 미리보기</span>`);
+  }
+  const stripTokens = text => String(text || '').replace(TOKEN, '').replace(/[ \t]+$/gm, '');
+  const hasToken = text => new RegExp(TOKEN.source).test(String(text || ''));
+  // [미리보기]는 버튼(카드) 안에 들어 있어도 카드가 열리지 않고 미리보기만 열리게 (캡처 단계에서 처리)
+  function delegate(e) {
+    const t = e.target.closest && e.target.closest('[data-drill]');
+    if (!t) return;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault(); e.stopPropagation();
+    open(t.dataset.drill);
+  }
+  if (document.head) css(); else document.addEventListener('DOMContentLoaded', css);
+  document.addEventListener('click', delegate, true);
+  document.addEventListener('keydown', delegate, true);
+
+  window.DRILL = {
+    COLORS, TYPE_NAME, ACTIONS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
+    esc, clone, dist, normalize, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
+    open, pick, renderText, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
+  };
+})();

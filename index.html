@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <script src="config.js"></script>
 <script src="assets/lineup.js"></script>
+<script src="assets/drill.js"></script>
 <style>
 :root{
   --navy:#0B2A5E;--navy-2:#123671;--navy-3:#1E3D7A;
@@ -1050,6 +1051,8 @@ $('vmore').onclick = () => { shown += PAGE; renderVideos(false); };
 
 /* ---------- 공지사항 ---------- */
 let nKind = '', openId = null;
+// 글 속 [[훈련:번호]] → [▶ 미리보기] 버튼 (assets/drill.js). 누르면 훈련 움직임 애니메이션 창이 열림
+const richBody = t => window.DRILL ? DRILL.renderText(t) : esc(String(t || '').replace(/\[\[훈련:\d+[^\]]*\]\]/g, ''));
 const fmtD = d => { if (!d) return ''; const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 1}월 ${x.getDate()}일(${'일월화수목금토'[x.getDay()]})`; };
 const todayKST = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
 async function fetchNotices() { const d = await api('notices'); if (d.ok) notices = d.notices; return d; }
@@ -1070,7 +1073,7 @@ async function loadHomeNotices() {
   $('hpDate').textContent = prog.length ? fmtD(pd) : '';
   prog.forEach(n => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
-    b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}`;
+    b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body ? `<p>${richBody(n.body)}</p>` : ''}`;
     b.onclick = () => { openId = n.id; go('notices'); };
     pbox.append(b);
   });
@@ -1081,7 +1084,7 @@ async function loadHomeNotices() {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
     const isProg = n.kind === 'program';
     const when = isProg && n.date ? fmtD(n.date) + (n.date === t ? ' · 오늘' : '') : new Date(n.created_at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
-    b.innerHTML = `<span class="k"><span class="kind ${n.kind}">${isProg ? '오늘의 프로그램' : '공지'}</span>${esc(when)}${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${n.pinned ? '📌 ' : ''}${esc(n.title)}</b>${n.body ? `<p>${esc(n.body)}</p>` : ''}`;
+    b.innerHTML = `<span class="k"><span class="kind ${n.kind}">${isProg ? '오늘의 프로그램' : '공지'}</span>${esc(when)}${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${n.pinned ? '📌 ' : ''}${esc(n.title)}</b>${n.body ? `<p>${richBody(n.body)}</p>` : ''}`;
     b.onclick = () => { openId = n.id; go('notices'); };
     box.append(b);
   });
@@ -1115,7 +1118,7 @@ function renderNotices() {
     const when = n.kind === 'program' && n.date ? fmtD(n.date) + ' 프로그램' : new Date(n.created_at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
     c.innerHTML = `<div class="h"><span class="kind ${n.kind}">${n.kind === 'program' ? '프로그램' : '공지'}</span>
       <div class="t"><b>${n.pinned ? '📌 ' : ''}${esc(n.title)}</b><span>${esc(when)}${n.author ? ' · ' + esc(n.author) : ''}</span></div>${n.read ? '' : '<span class="dot" title="안 읽음"></span>'}</div>
-      <div class="body hidden">${esc(n.body) || '<span class="muted">(내용 없음)</span>'}</div>`;
+      <div class="body hidden">${n.body ? richBody(n.body) : '<span class="muted">(내용 없음)</span>'}</div>`;
     const body = c.querySelector('.body');
     const open = () => {
       body.classList.toggle('hidden');
