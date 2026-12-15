@@ -88,6 +88,8 @@ a.btn.primary{color:#fff}
 .seg button.on{background:var(--navy);color:#fff}
 .acts{display:flex;flex-wrap:wrap;gap:5px}
 .acts button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 8px;font-size:12.5px;font-weight:700}
+.agrp{display:grid;grid-template-columns:54px 1fr;gap:6px;align-items:start;margin-bottom:5px}
+.agrp>span{font-size:11.5px;font-weight:800;color:var(--muted);padding-top:6px}
 .acts button.on{background:var(--yellow);border-color:var(--yellow);color:var(--navy)}
 .hint{font-size:12.5px;color:var(--muted);line-height:1.55;margin:0}
 .howto{margin:0;padding-left:18px;font-size:13px;line-height:1.65;color:#374151}
@@ -96,6 +98,7 @@ a.btn.primary{color:#fff}
 .empty-court{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;pointer-events:none;padding:20px}
 .empty-court div{background:rgba(15,23,42,.72);padding:14px 18px;border-radius:12px;font-size:14px;line-height:1.6;pointer-events:auto}
 .empty-court .btn{margin-top:8px}
+.empty-court a.btn{color:var(--text)}
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .modal .box{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:420px;max-height:92vh;overflow:auto}
 .modal .box.wide{max-width:900px;background:#f3f5fa}
@@ -122,7 +125,7 @@ a.btn.primary{color:#fff}
 <script src="assets/drill.js"></script>
 <script>
 {
-const { COLORS, TYPE_NAME, ACTIONS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE, esc, clone, dist, normalize, rpc, makeSvg, renderScene, legendHtml, createPlayer } = DRILL;
+const { COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE, esc, clone, dist, normalize, rpc, makeSvg, renderScene, legendHtml, createPlayer } = DRILL;
 const DRAFT_KEY = 'vdrill-draft-v1';
 if (/[?&]embed/.test(location.search)) document.body.classList.add('embed');
 DRILL.css();
@@ -146,7 +149,7 @@ function pickToken(){
 const DRILL_API = window.SV_CONFIG ? SV_CONFIG.API_URL.replace(/sv-api\/?$/, 'sv-drill') : '';
 async function appApi(a, b){
   if (a === 'me') return window.svApi ? svApi('me', {}, { token: appToken }) : { ok:false };
-  const action = a === 'admin_drill_save' ? 'save' : 'delete';
+  const action = { admin_drill_save:'save', admin_drill_delete:'delete' }[a] || a;
   try {
     const r = await fetch(DRILL_API, { method:'POST', cache:'no-store', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+appToken }, body: JSON.stringify({ action, ...b }) });
     const d = await r.json().catch(()=>({ ok:false, message:'서버 응답을 읽지 못했어요.' }));
@@ -340,6 +343,9 @@ async function showEditor(id, fromSample){
         <div id="draftBar"></div>
         <div class="tools">
           <div class="grp">
+            <button class="btn sm accent" id="eGen" title="훈련 방법을 글로 쓰면 단계와 움직임을 자동으로 만들어요">✨ 글로 자동 만들기</button>
+          </div>
+          <div class="grp">
             <button class="btn sm" data-add="coach"><i class="dot" style="background:${COLORS.coach}"></i>강사</button>
             <button class="btn sm" data-add="player"><i class="dot" style="background:${COLORS.player}"></i>연수생</button>
             <button class="btn sm" data-add="ball"><i class="dot" style="background:#fde047;border:2px solid #1e3a8a"></i>공</button>
@@ -382,6 +388,7 @@ async function showEditor(id, fromSample){
         <div class="panel">
           <h4>만드는 방법</h4>
           <ol class="howto">
+            <li>가장 빠른 방법: <b>✨ 글로 자동 만들기</b>에 훈련 방법을 쭉 쓰면 단계와 움직임 초안이 만들어져요. 아래 방법으로 세부를 고치세요.</li>
             <li>위의 <b>강사·연수생·공·콘</b> 버튼으로 코트에 올리고, 끌어서 <b>시작 위치</b>를 잡아요. 연수생이 여럿이면 <b>줄 세우기</b>가 편해요.</li>
             <li><b>＋ 다음 단계 추가</b>를 누르고, 이번 단계에서 움직일 사람이나 공을 <b>새 위치로 끌어다 놓아요</b>. 이동 화살표는 자동으로 그려져요.</li>
             <li>사람을 누르면 오른쪽에서 <b>동작</b>(언더 패스, 스파이크 등)을 고를 수 있어요. 공을 사람 근처에 놓으면 손에 붙어요.</li>
@@ -426,7 +433,8 @@ async function showEditor(id, fromSample){
     renderScene(svg, E.prog, E.cur, 1, {trails:true, editable:true, selected:E.sel});
     const st = $('#eStage'); st.querySelector('.empty-court')?.remove();
     if (!E.prog.objects.length){
-      st.insertAdjacentHTML('beforeend', `<div class="empty-court"><div>위의 <b>강사 · 연수생 · 공</b> 버튼을 눌러 코트에 올려 보세요.<br>올린 뒤에는 손가락이나 마우스로 끌어서 옮길 수 있어요.<br><a class="btn sm" href="#new-sample" id="useSample">또는 예시 프로그램을 불러와서 고치기</a></div></div>`);
+      st.insertAdjacentHTML('beforeend', `<div class="empty-court"><div>위의 <b>강사 · 연수생 · 공</b> 버튼을 눌러 코트에 올려 보세요.<br>올린 뒤에는 손가락이나 마우스로 끌어서 옮길 수 있어요.<br><button class="btn sm accent" id="useGen" style="margin-top:8px">✨ 훈련 방법을 글로 써서 자동으로 만들기</button><br><a class="btn sm" href="#new-sample" id="useSample">또는 예시 프로그램을 불러와서 고치기</a></div></div>`);
+      $('#useGen').onclick = openGen;
     }
     $('#eLegend').innerHTML = legendHtml(E.prog);
   }
@@ -465,7 +473,8 @@ async function showEditor(id, fromSample){
       <h4><i class="dot" style="background:${o.type==='ball'?'#fde047':COLORS[o.type]}"></i>${TYPE_NAME[o.type]} ${person?esc(o.label):''}</h4>
       ${person?`<div class="field"><label>이름표 (최대 3글자)</label><input id="oLabel" maxlength="3" value="${esc(o.label)}"></div>
       <div class="field"><label>${E.cur+1}단계에서 하는 동작</label>
-        <div class="acts" id="oActs"><button data-v="" class="${!act?'on':''}">없음</button>${ACTIONS.map(a=>`<button data-v="${a}" class="${a===act?'on':''}">${a}</button>`).join('')}</div>
+        <div id="oActs"><div class="acts" style="margin-bottom:6px"><button data-v="" class="${!act?'on':''}">없음</button></div>${ACTION_GROUPS.map(([g,l])=>`<div class="agrp"><span>${g}</span><div class="acts">${l.map(a=>`<button data-v="${a}" class="${a===act?'on':''}">${a}</button>`).join('')}</div></div>`).join('')}</div>
+        <p class="hint" style="margin-top:4px">블로킹·스파이크는 점프하고, 리시브·디그는 몸을 낮춰요. 손은 공이 오가는 쪽(없으면 네트 쪽)을 향해요.</p>
         <input id="oActC" maxlength="10" placeholder="직접 입력 (예: 페이크)" value="${custom?esc(act):''}" style="margin-top:6px">
       </div>
       ${moved?`<div class="field"><label>이동 경로</label><div class="seg" id="oBend">${Object.entries(BENDS).map(([v,n])=>`<button data-v="${v}" class="${(+s.bend[o.id]||0)===+v?'on':''}">${n}</button>`).join('')}</div></div>`:''}`:''}
@@ -708,7 +717,50 @@ async function showEditor(id, fromSample){
     catch(e){ toast(e.message); }
   }
 
+  /* --- 글로 자동 만들기 (AI 초안) --- */
+  let genText = '';
+  function openGen(){
+    if (!APP){
+      openModal(`<h3>✨ 글로 자동 만들기</h3><p class="hint">이 기능은 슬기로운 배구생활 <b>강사 계정으로 로그인</b>했을 때 쓸 수 있어요. 관리자 화면의 <b>🏐 훈련 만들기</b> 탭에서 열어 주세요.</p><div class="row"><button class="btn primary" id="gX">확인</button></div>`);
+      $('#gX').onclick = closeModal; return;
+    }
+    const hasWork = E.prog.objects.length > 0;
+    openModal(`
+      <h3>✨ 글로 자동 만들기</h3>
+      <p class="hint">훈련 방법을 평소 설명하듯이 순서대로 써 주세요. 인원, 위치, 공을 누가 누구에게 주는지, 받은 뒤 어디로 가는지를 쓰면 더 정확해요.</p>
+      <div class="field" style="margin-top:10px"><textarea id="gText" rows="9" maxlength="2500" style="min-height:190px;font-size:15px" placeholder="예) 연수생 5명이 오른쪽 코트 엔드라인 쪽에 한 줄로 선다. 강사는 네트 건너편에서 맨 앞 사람에게 공을 높게 던져준다. 맨 앞 사람은 공격선 앞으로 나와 언더 리시브로 강사에게 돌려보내고, 줄 맨 뒤로 돌아간다. 다음 사람이 나와서 같은 방법으로 반복한다."></textarea></div>
+      ${hasWork ? '<p class="hint" style="color:#b45309">지금 코트에 있는 내용은 새로 만든 내용으로 바뀌어요. (되돌리기로 돌아올 수 있어요)</p>' : ''}
+      <div class="err hidden" id="gErr"></div>
+      <div class="row"><button class="btn" id="gC">취소</button><button class="btn primary" id="gO">✨ 만들기</button></div>`);
+    const ta = $('#gText'); ta.value = genText; setTimeout(()=>ta.focus(), 30);
+    $('#gC').onclick = closeModal;
+    $('#gO').onclick = async () => {
+      const text = ta.value.trim(); genText = ta.value;
+      const err = $('#gErr'); err.classList.add('hidden');
+      if (text.length < 10){ err.textContent = '훈련 방법을 조금 더 자세히 써 주세요.'; err.classList.remove('hidden'); return; }
+      const btn = $('#gO'); btn.disabled = true; $('#gC').disabled = true; ta.disabled = true;
+      let sec = 0; btn.textContent = 'AI가 훈련을 그리는 중…';
+      const tick = setInterval(()=>{ sec++; btn.textContent = `AI가 훈련을 그리는 중… ${sec}초`; }, 1000);
+      try {
+        const d = await appApi('generate', { text });
+        if (!d.ok) throw new Error(d.message || '만들지 못했어요.');
+        const r = DRILL.fromScript(d.script);
+        snapshot();
+        E.prog = r.prog; E.cur = 0; E.sel = null;
+        if (!$('#eTitle').value.trim() && r.meta.title) $('#eTitle').value = r.meta.title;
+        if (!$('#eDesc').value.trim()) $('#eDesc').value = r.meta.description || '';
+        if (!E.id && r.meta.category) $('#eCat').value = r.meta.category;
+        closeModal(); refresh(); changed();
+        toast(`${E.prog.steps.length}단계를 만들었어요. ▶ 미리보기로 확인하고, 사람·공을 끌어서 고쳐 보세요.`);
+      } catch(e){
+        err.textContent = e.message; err.classList.remove('hidden');
+        btn.disabled = false; $('#gC').disabled = false; ta.disabled = false; btn.textContent = '✨ 다시 만들기';
+      } finally { clearInterval(tick); }
+    };
+  }
+
   /* --- 이벤트 연결 --- */
+  $('#eGen').onclick = openGen;
   document.querySelectorAll('[data-add]').forEach(b=>b.onclick = () => addObject(b.dataset.add));
   $('#eQueue').onclick = openQueueModal;
   $('#eUndo').onclick = undo; $('#eRedo').onclick = redo;

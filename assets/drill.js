@@ -9,7 +9,21 @@
 
   const COLORS = { coach: '#e11d48', player: '#2563eb', ball: '#d97706', cone: '#f97316' };
   const TYPE_NAME = { coach: '강사', player: '연수생', ball: '공', cone: '콘' };
-  const ACTIONS = ['이동', '달리기', '리시브 준비', '언더 패스', '오버 패스', '공 던져주기', '토스', '스파이크', '서브', '블로킹', '디그', '공 줍기', '대기'];
+  // 동작 분류 (편집기 버튼 순서). pose: 코트 위에서 보이는 자세·효과
+  const ACTION_GROUPS = [
+    ['이동', ['이동', '달리기', '대기', '맨 뒤로', '공 줍기']],
+    ['리시브', ['리시브 준비', '언더 리시브', '오버 리시브']],
+    ['패스·토스', ['언더 패스', '오버 패스', '토스', '공 던져주기']],
+    ['공격', ['스파이크', '페인트', '서브', '점프 서브']],
+    ['수비', ['수비 준비', '디그', '다이빙 디그', '커버']],
+    ['블로킹', ['블로킹', '2인 블로킹', '블로킹 준비']],
+  ];
+  const ACTIONS = ACTION_GROUPS.flatMap(g => g[1]);
+  const POSE = {};
+  [['block', ['블로킹', '2인 블로킹']], ['spike', ['스파이크', '페인트', '점프 서브']], ['low', ['리시브 준비', '언더 리시브', '언더 패스', '수비 준비', '디그', '커버']],
+   ['over', ['오버 리시브', '오버 패스', '토스', '블로킹 준비']], ['dive', ['다이빙 디그']], ['throw', ['공 던져주기', '서브']]]
+    .forEach(([k, l]) => l.forEach(a => POSE[a] = k));
+  const JUMP = { block: .6, spike: .55 };
   const ARCS = { high: { h: 2.4, name: '높게' }, mid: { h: 1.2, name: '보통' }, line: { h: 0, name: '직선(강하게)' } };
   const BENDS = { 0: '직선', 1.3: '왼쪽으로 돌아서', '-1.3': '오른쪽으로 돌아서' };
   const VIEWS = { full: { x: -1.4, y: -2.0, w: 20.8, h: 13.0, name: '전체 코트' }, half: { x: 6.6, y: -2.0, w: 13.0, h: 13.0, name: '반쪽 코트' } };
@@ -54,6 +68,73 @@
     prog.steps.forEach(s => { s.pos = s.pos || {}; s.act = s.act || {}; s.arc = s.arc || {}; s.bend = s.bend || {}; s.dur = +s.dur || 1.4; s.caption = s.caption || ''; });
     if (prog.queue && !(prog.queue.slots && prog.queue.slots.length)) prog.queue = null;
     return prog;
+  }
+
+  /* ---------- AI 초안(script) → 프로그램 ----------
+     AI 결과는 그대로 믿지 않고: 모르는 대상·동작은 버리고, 좌표는 코트 범위로, 빠진 위치는 앞 단계에서 이어 받음 */
+  function fromScript(j) {
+    j = j && typeof j === 'object' ? j : {};
+    const r2 = v => Math.round(v * 100) / 100;
+    const num = v => typeof v === 'number' ? v : parseFloat(v);
+    const pt = v => {
+      const a = Array.isArray(v) ? v : (v && typeof v === 'object' ? [v.x, v.y] : null);
+      if (!a || !isFinite(num(a[0])) || !isFinite(num(a[1]))) return null;
+      return { x: r2(Math.max(-1.2, Math.min(19.2, num(a[0])))), y: r2(Math.max(-1.6, Math.min(10.6, num(a[1])))) };
+    };
+    const hand = p => ({ x: r2(p.x + (p.x > 9 ? -.38 : .38)), y: r2(p.y - .38) });
+    const map = {}, objects = [];
+    let pn = 0, cn = 0;
+    for (const o of (Array.isArray(j.objects) ? j.objects : []).slice(0, 30)) {
+      if (!o || !TYPE_NAME[o.type]) continue;
+      const id = 'g' + objects.length;
+      if (o.id != null) map[String(o.id)] = id;
+      let label = '';
+      if (o.type === 'player') { pn++; label = String(o.label || pn).trim().slice(0, 3) || String(pn); }
+      if (o.type === 'coach') { cn++; label = String(o.label || (cn > 1 ? '강' + cn : '강사')).trim().slice(0, 3); }
+      objects.push({ id, type: o.type, label });
+    }
+    if (!objects.length) throw new Error('AI가 코트에 올릴 사람을 찾지 못했어요. 인원과 위치를 조금 더 써 주세요.');
+    const steps = [], holder = {};
+    let cur = {};
+    const raw = (Array.isArray(j.steps) ? j.steps : []).slice(0, 30);
+    raw.forEach((st, k) => {
+      st = st && typeof st === 'object' ? st : {};
+      const prev = cur, pos = clone(cur), refs = {}, placed = new Set();
+      for (const [rid, v] of Object.entries(st.pos || {})) {
+        const id = map[rid]; if (!id) continue;
+        const p = pt(v);
+        if (p) { pos[id] = p; placed.add(id); }
+        else if (typeof v === 'string' && map[v]) refs[id] = map[v];
+      }
+      if (k === 0) objects.forEach((o, n) => {
+        if (!pos[o.id] && !refs[o.id]) pos[o.id] = o.type === 'coach' ? { x: 7.4, y: 4.5 } : o.type === 'cone' ? { x: 12, y: 1 + n % 8 } : { x: 13 + (n % 4) * 1.1, y: 2 + Math.floor(n / 4) * 1.5 };
+      });
+      // 공: 사람 id로 받은 공은 그 사람 손에, 말 없이 남은 공은 들고 있던 사람을 따라감
+      for (const o of objects) if (o.type === 'ball') {
+        if (refs[o.id] && pos[refs[o.id]]) { pos[o.id] = hand(pos[refs[o.id]]); holder[o.id] = refs[o.id]; }
+        else if (placed.has(o.id)) holder[o.id] = null;
+        else if (holder[o.id] && prev[holder[o.id]] && pos[holder[o.id]] && dist(prev[holder[o.id]], pos[holder[o.id]]) > .05) pos[o.id] = hand(pos[holder[o.id]]);
+        if (!pos[o.id]) pos[o.id] = { x: 9.8, y: 4.5 };
+      }
+      const act = {}, arc = {}, bend = {};
+      for (const [rid, v] of Object.entries(st.act || {})) { const id = map[rid]; if (id && typeof v === 'string' && v.trim()) act[id] = v.trim().slice(0, 10); }
+      for (const [rid, v] of Object.entries(st.arc || {})) { const id = map[rid]; if (id && ARCS[v]) arc[id] = v; }
+      for (const [rid, v] of Object.entries(st.bend || {})) { const id = map[rid], n = num(v); if (id && isFinite(n) && n) bend[id] = Math.max(-2, Math.min(2, n)); }
+      steps.push({ caption: String(st.caption || '').slice(0, 200), dur: 1.4, pos, act, arc, bend });
+      cur = pos;
+    });
+    if (!steps.length) throw new Error('AI가 단계를 만들지 못했어요. 글을 조금 바꿔서 다시 해 보세요.');
+    let queue = null;
+    if (j.queue && Array.isArray(j.queue.members) && Array.isArray(j.queue.slots)) {
+      const members = j.queue.members.map(x => map[x]).filter(Boolean), slots = j.queue.slots.map(pt).filter(Boolean);
+      if (members.length >= 2 && slots.length >= members.length) queue = { members, slots: slots.slice(0, members.length) };
+    }
+    const allX = steps.flatMap(s => Object.values(s.pos).map(p => p.x));
+    const court = j.court === 'half' && Math.min(...allX) >= 7 ? 'half' : 'full';
+    return {
+      meta: { title: String(j.title || '').slice(0, 100), category: CATS.includes(j.category) ? j.category : '기타', description: String(j.description || '').slice(0, 2000) },
+      prog: normalize({ court, objects, queue, steps })
+    };
   }
 
   /* ---------- 예시 프로그램 ---------- */
@@ -141,6 +222,48 @@
     }
     return { x: p.x + (b.x - p.x) * e, y: p.y + (b.y - p.y) * e, lift: 0 };
   }
+  /* 동작 자세: 점프 높이, 몸 낮춤, 바라보는 방향, 손 모양 */
+  function poseAt(prog, i, t, o) {
+    const s = prog.steps[i], act = s.act[o.id], kind = POSE[act] || null;
+    const none = { kind: null, jump: 0, low: 0, dive: 0, angle: 0, show: false };
+    if (!kind) return none;
+    const prev = i > 0 ? prog.steps[i - 1] : null;
+    const b = s.pos[o.id], a = prev ? (prev.pos[o.id] || b) : b;
+    // 동작 진행도: 움직이는 사람은 이동 후반에, 제자리면 단계 내내
+    const moved = dist(a, b) > .3;
+    let u = t >= 1 || !prev ? 1 : moved ? Math.max(0, (t - .5) / .5) : t;
+    // 바라보는 방향: 이 단계에 오가는 공 쪽, 없으면 네트 쪽
+    let face = { x: 9, y: b.y };
+    if (prev) for (const ob of prog.objects) {
+      if (ob.type !== 'ball') continue;
+      const ba = prev.pos[ob.id], bb = s.pos[ob.id];
+      if (!ba || !bb || dist(ba, bb) < .3) continue;
+      if (dist(bb, b) < 1.1) { face = ba; break; }
+      if (dist(ba, a) < 1.1) { face = bb; break; }
+    }
+    if (dist(face, b) < .2) face = { x: b.x < 9 ? b.x + 1 : b.x - 1, y: b.y };
+    const angle = Math.atan2(face.y - b.y, face.x - b.x);
+    const jump = JUMP[kind] && t < 1 && prev ? JUMP[kind] * Math.sin(Math.PI * u) : 0;
+    const k = Math.min(1, u * 1.6);
+    return { kind, jump, angle, low: (kind === 'low' || kind === 'dive') ? k : 0, dive: kind === 'dive' ? k : 0, show: u > .25 || t >= 1 };
+  }
+  function drawPose(g, kind, deg, col) {
+    const p = S('g', { transform: `rotate(${deg})` }, g);
+    const hand = (x, y, r = .1) => S('circle', { cx: x, cy: y, r, fill: '#ffd9b3', stroke: col, 'stroke-width': .045 }, p);
+    if (kind === 'block') {
+      for (const y of [-.25, .25]) S('rect', { x: .4, y: y - .1, width: .24, height: .2, rx: .07, fill: '#ffd9b3', stroke: col, 'stroke-width': .045 }, p);
+      S('path', { d: 'M.72,-.42 L.86,-.48 M.74,0 L.9,0 M.72,.42 L.86,.48', stroke: '#fff', 'stroke-width': .045, 'stroke-linecap': 'round' }, p);
+    } else if (kind === 'spike') {
+      S('path', { d: 'M.2,-.3 Q.45,-.55 .62,-.36', fill: 'none', stroke: '#ffd9b3', 'stroke-width': .1, 'stroke-linecap': 'round' }, p);
+      hand(.62, -.36, .11);
+    } else if (kind === 'low' || kind === 'dive') {
+      S('rect', { x: .42, y: -.24, width: .16, height: .48, rx: .07, fill: '#ffd9b3', stroke: col, 'stroke-width': .045 }, p);
+    } else if (kind === 'over') {
+      hand(.5, -.15); hand(.5, .15);
+    } else if (kind === 'throw') {
+      hand(.52, .24, .11);
+    }
+  }
   const labelSize = t => { const n = [...String(t)].length; return n >= 3 ? .27 : n === 2 ? .33 : .44; };
 
   function renderScene(svg, prog, i, t, opt = {}) {
@@ -198,10 +321,17 @@
         S('path', { d: 'M-.2,-.1 Q0,0 .12,.19 M-.05,-.22 Q.06,.0 .22,.06 M-.21,.08 Q-.05,.06 .0,.23', fill: 'none', stroke: '#1e3a8a', 'stroke-width': .035 }, bg);
         if (sel) S('circle', { r: .36, fill: 'none', stroke: '#fff', 'stroke-width': .05, 'stroke-dasharray': '.08 .06' }, g);
       } else {
-        S('ellipse', { cx: 0, cy: .36, rx: .42, ry: .12, fill: 'rgba(0,0,0,.18)' }, g);
-        if (sel) S('circle', { r: .62, fill: 'none', stroke: '#fff', 'stroke-width': .06, 'stroke-dasharray': '.12 .08' }, g);
-        S('circle', { r: .45, fill: COLORS[o.type], stroke: '#fff', 'stroke-width': .07 }, g);
-        const tx = S('text', { x: 0, y: 0, 'font-size': labelSize(o.label), 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#fff', 'font-weight': 800 }, g);
+        const pz = poseAt(prog, i, t, o);
+        st.y -= pz.jump;
+        S('ellipse', { cx: 0, cy: .36, rx: .42 * (1 - pz.jump * .45), ry: .12 * (1 - pz.jump * .45), fill: 'rgba(0,0,0,' + (.18 + pz.jump * .1) + ')' }, g);
+        const deg = pz.angle * 180 / Math.PI;
+        let bt = `translate(0,${-pz.jump}) scale(${1 + pz.jump * .3})`;
+        if (pz.low) bt += ` rotate(${deg}) translate(${pz.dive * .25},0) scale(${1 + pz.dive * .25 + pz.low * .05},${1 - pz.low * .1 - pz.dive * .1}) rotate(${-deg})`;
+        const bg = S('g', { transform: bt }, g);
+        if (sel) S('circle', { r: .62, fill: 'none', stroke: '#fff', 'stroke-width': .06, 'stroke-dasharray': '.12 .08' }, bg);
+        if (pz.show) drawPose(bg, pz.kind, deg, COLORS[o.type]);
+        S('circle', { r: .45, fill: COLORS[o.type], stroke: '#fff', 'stroke-width': .07 }, bg);
+        const tx = S('text', { x: 0, y: 0, 'font-size': labelSize(o.label), 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#fff', 'font-weight': 800 }, bg);
         tx.textContent = o.label;
       }
       const act = s.act[o.id];
@@ -442,8 +572,8 @@
   document.addEventListener('keydown', delegate, true);
 
   window.DRILL = {
-    COLORS, TYPE_NAME, ACTIONS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
-    esc, clone, dist, normalize, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
+    COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
+    esc, clone, dist, normalize, fromScript, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
     open, pick, renderText, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
 })();
