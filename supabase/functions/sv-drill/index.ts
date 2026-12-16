@@ -3,6 +3,7 @@
 // 읽기는 공개 DB 함수 drill_list / drill_get 을 씁니다.
 // 요청: POST { action: "save" | "delete" | "generate", ... }  /  Authorization: Bearer <sv 토큰>
 // generate: 강사가 글로 쓴 훈련 방법 → 단계별 움직임 초안 (Gemini, GEMINI_API_KEY 는 sv-api 와 같은 비밀값)
+//   mode "new" 처음부터 / "append" context.at 단계 뒤에 이어지는 단계만 / "edit" context.at 단계 하나만 고침
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CORS = {
@@ -92,15 +93,33 @@ async function gemini(prompt: string) {
   }
   throw last instanceof Error ? last : new Error("AI 호출 실패");
 }
+const RULES_XY = `[좌표] 단위 m. 배구 코트는 x 0~18, y 0~9. 네트는 x=9 세로선. 공격선은 x=6, x=12.
+- 연수생은 보통 오른쪽 코트(x 9~18). 강사가 공을 넘겨주면 강사는 왼쪽 네트 앞(x 7~8.5)에, 같은 편에서 주면 x 10~13.
+- 블로킹은 네트 바로 앞(x 9.4~9.8), 스파이크·공격은 공격선 안쪽, 서브는 엔드라인 밖(x 18.5).
+- 쓸 수 있는 범위: x -1~19, y -1.5~10.5. 사람끼리는 1m 이상 떨어지게.`;
+const RULES_STEP = `- 한 단계 = 한 가지 핵심 움직임(공이 한 번 오가거나 사람이 한 번 이동).
+- 사람 위치는 [x, y]. 공 위치는 [x, y] 또는 공을 가진 사람의 id 문자열(그 사람 손에 있음).
+- 공이 이동하는 단계에는 보내는 사람과 받는 사람의 act를 함께 적고, arc에 공 궤적("high" 높게, "mid" 보통, "line" 강하게 직선)을 적어.
+- act 동작은 반드시 다음 중에서만: ${ACTS}
+- caption: 연수생에게 보일 짧은 한국어 문장 한 개 (예: "강사가 1번에게 공을 던져줍니다.").
+- 받은 사람이 줄 맨 뒤로 갈 때는 그 단계 bend에 {"id": 1.3}을 넣어 줄 옆으로 돌아가게 하고 act는 "맨 뒤로".`;
+const MODE_HEAD: Record<string, string> = {
+  append: `너는 배구 연수 강사가 만들고 있는 훈련 애니메이션(코트를 위에서 내려다본 단계별 움직임)에 단계를 덧붙이는 도우미야.
+지금까지 만든 훈련이 아래 [지금 훈련]에 있어. state는 ${"${AT}"}단계가 끝났을 때 각 대상의 위치야(공은 [x,y] 또는 들고 있는 사람 id).
+강사의 요청대로, 그 상태에서 바로 이어지는 새 단계만 만들어. 이미 있는 단계는 다시 쓰지 마.`,
+  edit: `너는 배구 연수 강사가 만들고 있는 훈련 애니메이션(코트를 위에서 내려다본 단계별 움직임)의 한 단계를 고치는 도우미야.
+지금까지 만든 훈련이 아래 [지금 훈련]에 있어. 고칠 단계는 ${"${AT}"}단계이고, state는 그 바로 앞 단계가 끝났을 때 각 대상의 위치야(공은 [x,y] 또는 들고 있는 사람 id). current는 지금 ${"${AT}"}단계의 설명과 동작이야.
+강사의 요청대로 고친 ${"${AT}"}단계 하나만 만들어. 다른 단계는 만들지 마.`,
+};
 async function generate(b: any) {
   const text = str(b.text, 2500).replace(/<<<|>>>/g, "");
   if (text.length < 5) return fail("훈련 방법을 조금 더 자세히 써 주세요.");
-  const prompt = `너는 배구 연수 강사가 글로 쓴 훈련 방법을, 코트를 위에서 내려다본 단계별 움직임 애니메이션 데이터(JSON)로 바꾸는 도우미야.
+  const mode = b.mode === "append" || b.mode === "edit" ? b.mode : "new";
+  let prompt: string;
+  if (mode === "new") {
+    prompt = `너는 배구 연수 강사가 글로 쓴 훈련 방법을, 코트를 위에서 내려다본 단계별 움직임 애니메이션 데이터(JSON)로 바꾸는 도우미야.
 
-[좌표] 단위 m. 배구 코트는 x 0~18, y 0~9. 네트는 x=9 세로선. 공격선은 x=6, x=12.
-- 연수생은 보통 오른쪽 코트(x 9~18). 강사가 공을 넘겨주면 강사는 왼쪽 네트 앞(x 7~8.5)에, 같은 편에서 주면 x 10~13.
-- 블로킹은 네트 바로 앞(x 9.4~9.8), 스파이크·공격은 공격선 안쪽, 서브는 엔드라인 밖(x 18.5).
-- 쓸 수 있는 범위: x -1~19, y -1.5~10.5. 사람끼리는 1m 이상 떨어지게.
+${RULES_XY}
 
 [대상] objects: {"id","type","label"}
 - type "coach": 강사, label "강사"(두 명이면 "강2")
@@ -108,16 +127,13 @@ async function generate(b: any) {
 - type "ball": 공 (훈련에 공이 여러 개면 여러 개), type "cone": 콘·표적
 - 글에 인원이 없으면 연수생 4명.
 
-[단계] steps 배열. 한 단계 = 한 가지 핵심 움직임(공이 한 번 오가거나 사람이 한 번 이동).
+[단계] steps 배열.
 - 첫 단계는 시작 위치: 모든 대상의 pos를 적어.
 - 다음 단계부터는 이번 단계에 위치가 바뀌는 대상만 pos에 적어.
-- 사람 위치는 [x, y]. 공 위치는 [x, y] 또는 공을 가진 사람의 id 문자열(그 사람 손에 있음).
-- 공이 이동하는 단계에는 보내는 사람과 받는 사람의 act를 함께 적고, arc에 공 궤적("high" 높게, "mid" 보통, "line" 강하게 직선)을 적어.
-- act 동작은 반드시 다음 중에서만: ${ACTS}
-- caption: 연수생에게 보일 짧은 한국어 문장 한 개 (예: "강사가 1번에게 공을 던져줍니다.").
+${RULES_STEP}
 - 4~14단계. 같은 동작이 반복되는 훈련은 두 번째 사람 차례까지만 보여주고, 마지막 caption에 "같은 방법으로 반복"을 넣어.
 
-[줄 서기] 줄 서서 차례로 하는 훈련이면 queue에 {"members":[줄 순서대로 id], "slots":[[x,y], …]}(간격 1m, slots[0]이 줄 맨 앞)를 적고 시작 위치도 slots에 맞춰. 받은 사람이 줄 맨 뒤로 갈 때는 그 단계 bend에 {"id": 1.3}을 넣어 줄 옆으로 돌아가게 하고 act는 "맨 뒤로". 줄 서기가 아니면 queue는 null.
+[줄 서기] 줄 서서 차례로 하는 훈련이면 queue에 {"members":[줄 순서대로 id], "slots":[[x,y], …]}(간격 1m, slots[0]이 줄 맨 앞)를 적고 시작 위치도 slots에 맞춰. 줄 서기가 아니면 queue는 null.
 
 [출력] 아래 모양의 JSON 하나만.
 {"title":"짧은 훈련 이름","category":"리시브|토스|스파이크|서브|블로킹|수비|워밍업|게임|기타 중 하나","description":"훈련 목적 한두 문장","court":"full 또는 half(한쪽 코트만 쓰면)",
@@ -128,11 +144,38 @@ async function generate(b: any) {
 <<<
 ${text}
 >>>`;
+  } else {
+    const ctx = b.context && typeof b.context === "object" ? b.context : null;
+    const ctxText = ctx ? JSON.stringify(ctx) : "";
+    if (!ctx || !Array.isArray(ctx.objects) || ctxText.length > 30000) return fail("지금 훈련 내용을 읽지 못했어요. 새로고침 후 다시 해 보세요.");
+    const at = String(Number(ctx.at) || 1);
+    prompt = `${MODE_HEAD[mode].replaceAll("${AT}", at)}
+
+${RULES_XY}
+
+[단계 규칙]
+- 위치·동작에는 [지금 훈련]의 대상 id를 그대로 써.
+- pos에는 이번 단계에 위치가 바뀌는 대상만 적어 (state에서 달라지는 것만).
+${RULES_STEP}
+- 꼭 필요할 때만 새 대상을 new_objects에 {"id","type","label"}로 추가해 (기존 id와 겹치지 않게, 연수생 label은 다음 번호).
+${mode === "append" ? "- 새 단계는 1~12개." : "- steps에는 고친 단계 딱 1개."}
+
+[출력] 아래 모양의 JSON 하나만.
+{"new_objects":[], "steps":[{"caption":"…","pos":{"대상id":[x,y],"공id":"사람id"},"act":{},"arc":{},"bend":{}}]}
+
+[지금 훈련]
+${ctxText}
+
+[강사의 요청] (<<< >>> 사이)
+<<<
+${text}
+>>>`;
+  }
   try {
     const raw = await gemini(prompt);
     const j = JSON.parse(raw.replace(/^\s*```(?:json)?/, "").replace(/```\s*$/, "").trim());
-    if (!j || !Array.isArray(j.objects) || !Array.isArray(j.steps) || !j.steps.length) return fail("AI가 훈련을 만들지 못했어요. 글을 조금 바꿔서 다시 해 보세요.", 502);
-    return json({ ok: true, script: j });
+    if (!j || !Array.isArray(j.steps) || !j.steps.length || (mode === "new" && !Array.isArray(j.objects))) return fail("AI가 훈련을 만들지 못했어요. 글을 조금 바꿔서 다시 해 보세요.", 502);
+    return json({ ok: true, mode, script: j });
   } catch (e) {
     return fail("AI가 훈련을 만들지 못했어요: " + (e instanceof Error ? e.message : String(e)), 502);
   }
