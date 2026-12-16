@@ -520,6 +520,13 @@
   const CSS = `
 .dr-stage{position:relative;background:#24606d;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .dr-stage svg{display:block;width:100%;height:auto}
+.dr-player .dr-stage svg{max-height:max(230px,calc(100vh - 300px))}
+.dr-player.dr-fs{position:fixed;inset:0;z-index:10050;background:#0f2530;padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:0;overflow:auto}
+.dr-player.dr-fs .dr-stage{flex:1;min-height:200px;border-radius:12px;display:flex;align-items:center;justify-content:center}
+.dr-player.dr-fs .dr-stage svg{height:100%;max-height:none}
+.dr-player.dr-fs .dr-legend{color:#cbd5e1}
+.dr-player.dr-fs .dr-cap{margin-top:8px}
+html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
 .dr-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:#6b7280;margin-top:8px;align-items:center}
 .dr-legend span{display:inline-flex;align-items:center;gap:5px}
 .dr-dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
@@ -616,6 +623,7 @@
   /* ---------- 재생기 ---------- */
   function createPlayer(root, prog) {
     css();
+    root.classList.add('dr-player');
     root.innerHTML = `
       <div class="dr-stage"></div>
       <div class="dr-legend"></div>
@@ -627,6 +635,7 @@
         <button class="dr-b acc" data-a="play"></button>
         <button class="dr-b" data-a="next">다음 ▶</button>
         <button class="dr-b sm" data-a="again" title="이 단계 움직임 다시 보기">↻ 다시</button>
+        <button class="dr-b sm" data-a="fs" title="화면 가득 크게 보기">⛶ 크게 보기</button>
         <span class="sep"></span>
         <span class="dr-sp">${[0.5, 1, 1.5].map(v => `<button data-sp="${v}">${v}배</button>`).join('')}</span>
         <label class="dr-loop"><input type="checkbox" data-a="loop"> 반복</label>
@@ -688,11 +697,31 @@
       else if (a === 'prev') go(st.i - 1, false);
       else if (a === 'first') go(0, false);
       else if (a === 'again') go(st.i, true);
+      else if (a === 'fs') setFs(!root.classList.contains('dr-fs'));
     });
     q('[data-a=loop]').addEventListener('change', e => { st.loop = e.target.checked; });
     draw();
     st.raf = requestAnimationFrame(loop);
-    return { go, st, draw, destroy() { cancelAnimationFrame(st.raf); } };
+    // 크게 보기: 가능하면 진짜 전체 화면, 안 되면(아이폰 등) 화면에 꽉 차게
+    function setFs(on) {
+      root.classList.toggle('dr-fs', on);
+      document.documentElement.classList.toggle('dr-fs-lock', on);
+      const b = q('[data-a=fs]'); if (b) b.textContent = on ? '✕ 작게 보기' : '⛶ 크게 보기';
+      try {
+        if (on && root.requestFullscreen && !document.fullscreenElement) root.requestFullscreen().catch(() => {});
+        if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      } catch (e) {}
+    }
+    const onFsChange = () => { if (!document.fullscreenElement && root.classList.contains('dr-fs')) setFs(false); };
+    const onKey = e => { if (e.key === 'Escape' && root.classList.contains('dr-fs')) { e.stopImmediatePropagation(); e.preventDefault(); setFs(false); } };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('keydown', onKey, true);
+    return { go, st, draw, destroy() {
+      cancelAnimationFrame(st.raf);
+      if (root.classList.contains('dr-fs')) setFs(false);
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('keydown', onKey, true);
+    } };
   }
 
   /* ---------- 미리보기 창 ---------- */

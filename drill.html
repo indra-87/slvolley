@@ -74,6 +74,10 @@ a.btn.primary{color:#fff}
 .stepchip.on{border-color:var(--navy);background:#eef2fd}
 .stepchip.add{border-style:dashed;display:flex;align-items:center;justify-content:center;color:var(--navy);font-weight:800;font-size:13px;width:96px}
 .steps-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#eStage svg{max-height:max(260px,calc(100vh - 300px))}
+.btn.play{background:#e8f6ef;border-color:#b6e3cb;color:#065f46}
+.btn.play.on{background:#065f46;border-color:#065f46;color:#fff}
+.playing-badge{position:absolute;left:10px;top:10px;background:rgba(6,95,70,.92);color:#fff;font-size:12.5px;font-weight:800;border-radius:8px;padding:4px 9px;pointer-events:none}
 .panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
 .panel h4{margin:0 0 10px;font-size:14px;display:flex;align-items:center;gap:6px}
 .panel h4 .badge{background:var(--navy);color:#fff;border-radius:6px;padding:1px 7px;font-size:12px}
@@ -337,7 +341,7 @@ async function showEditor(id, fromSample){
       <div class="ed-bar">
         <a class="btn ghost" href="${E.id?'#p='+E.id:'#'}">← 나가기</a>
         <input class="title" id="eTitle" placeholder="프로그램 제목 (예: 3인 1조 언더 패스 릴레이)" maxlength="100">
-        <button class="btn" id="ePreview">▶ 미리보기</button>
+        <button class="btn" id="ePreview" title="저장하기 전에 연수생에게 보일 최종 화면을 확인해요">👁 최종 미리보기</button>
         <button class="btn primary" id="eSave">저장하기</button>
       </div>
       <div>
@@ -368,6 +372,9 @@ async function showEditor(id, fromSample){
         <div class="steps-bar">
           <div class="steps-row" id="eSteps"></div>
           <div class="steps-ops">
+            <button class="btn sm play" id="ePlayStep" title="지금 단계의 움직임을 편집 화면에서 바로 재생 (스페이스 키)">▶ 이 단계 움직임</button>
+            <button class="btn sm play" id="ePlayFrom" title="지금 단계부터 마지막 단계까지 이어서 재생">▶▶ 여기부터 끝까지</button>
+            <span style="width:1px;background:var(--line);margin:0 2px"></span>
             <button class="btn sm primary" id="eAddStep">＋ 다음 단계 추가</button>
             <button class="btn sm accent" id="eRotate" title="줄 맨 앞(또는 줄을 벗어난) 사람은 맨 뒤로, 나머지는 한 칸씩 앞으로">⟲ 다음 사람 차례 (줄 돌리기)</button>
             <button class="btn sm" id="eStepL">◀ 순서 앞으로</button>
@@ -435,7 +442,37 @@ async function showEditor(id, fromSample){
   /* --- 그리기 --- */
   const step = () => E.prog.steps[E.cur];
   const obj = id => E.prog.objects.find(o=>o.id===id);
-  function refresh(){ drawStage(); drawSteps(); drawStepPanel(); drawObjPanel(); drawTools(); }
+  function refresh(){ stopAnimRaw(); drawStage(); drawSteps(); drawStepPanel(); drawObjPanel(); drawTools(); }
+
+  /* --- 편집 화면에서 바로 재생 (편집 → 재생 → 다시 편집) --- */
+  let anim = null;
+  function stopAnimRaw(){ if (anim){ cancelAnimationFrame(anim.raf); anim = null; $('#eStage .playing-badge')?.remove(); } }
+  function playEd(all){
+    if (anim){ refresh(); return; } // 재생 중에 누르면 멈춤
+    const n = E.prog.steps.length;
+    if (n < 2){ toast('단계가 2개 이상 있어야 움직임을 볼 수 있어요.'); return; }
+    let i = Math.max(1, E.cur), t = 0, last = 0, hold = 0;
+    if (!all && E.cur === 0){ toast('1단계는 시작 위치라 움직임이 없어요. 2단계부터 재생해요.'); }
+    E.cur = i; E.sel = null;
+    drawSteps(); drawStepPanel(); drawObjPanel();
+    anim = { raf: 0, all };
+    $('#eStage').insertAdjacentHTML('beforeend', `<div class="playing-badge">▶ 재생 중 · 코트를 누르면 멈춰요</div>`);
+    drawTools();
+    const tick = ts => {
+      if (!anim) return;
+      const dt = last ? Math.min(.05, (ts - last) / 1000) : 0; last = ts;
+      if (hold > 0){
+        hold -= dt;
+        if (hold <= 0){ i++; t = 0; E.cur = i; drawSteps(); drawStepPanel(); }
+      } else {
+        t += dt / (E.prog.steps[i].dur || 1.4);
+        if (t >= 1){ t = 1; if (all && i < n - 1) hold = .55; else { renderScene(svg, E.prog, i, 1, {trails:true}); anim.raf = requestAnimationFrame(()=>{ refresh(); }); return; } }
+      }
+      renderScene(svg, E.prog, i, Math.min(1, t), {trails: t >= 1});
+      anim.raf = requestAnimationFrame(tick);
+    };
+    anim.raf = requestAnimationFrame(tick);
+  }
   function drawStage(){
     renderScene(svg, E.prog, E.cur, 1, {trails:true, editable:true, selected:E.sel});
     const st = $('#eStage'); st.querySelector('.empty-court')?.remove();
@@ -451,6 +488,8 @@ async function showEditor(id, fromSample){
     const on = $('#eSteps .on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
   }
   function drawTools(){
+    $('#ePlayStep').classList.toggle('on', !!(anim && !anim.all)); $('#ePlayStep').textContent = anim && !anim.all ? '■ 멈춤' : '▶ 이 단계 움직임';
+    $('#ePlayFrom').classList.toggle('on', !!(anim && anim.all)); $('#ePlayFrom').textContent = anim && anim.all ? '■ 멈춤' : '▶▶ 여기부터 끝까지';
     $('#eUndo').disabled = !E.hist.length; $('#eRedo').disabled = !E.fut.length;
     $('#eStepL').disabled = E.cur<=1; $('#eStepR').disabled = E.cur===0 || E.cur>=E.prog.steps.length-1;
     $('#eStepDel').disabled = E.prog.steps.length<=1;
@@ -541,6 +580,7 @@ async function showEditor(id, fromSample){
   let drag = null;
   function svgPt(e){ const p = svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY; const q=p.matrixTransform(svg.getScreenCTM().inverse()); return {x:q.x, y:q.y}; }
   svg.addEventListener('pointerdown', e=>{
+    if (anim){ refresh(); return; } // 재생 중에 코트를 누르면 멈추고 편집으로
     const g = e.target.closest('[data-id]');
     if (!g){ if (E.sel){ E.sel=null; drawStage(); drawObjPanel(); } return; }
     e.preventDefault();
@@ -880,6 +920,8 @@ async function showEditor(id, fromSample){
   $('#eQueue').onclick = openQueueModal;
   $('#eUndo').onclick = undo; $('#eRedo').onclick = redo;
   $('#eCourt').onclick = e => { const b=e.target.closest('[data-court]'); if(!b || b.dataset.court===E.prog.court) return; snapshot(); E.prog.court=b.dataset.court; refresh(); changed(); };
+  $('#ePlayStep').onclick = () => playEd(false);
+  $('#ePlayFrom').onclick = () => playEd(true);
   $('#eSteps').onclick = e => { if (e.target.closest('#eAddStep2')) return addStep(); const b=e.target.closest('[data-k]'); if(!b) return; E.cur=+b.dataset.k; refresh(); };
   $('#eAddStep').onclick = addStep;
   $('#eRotate').onclick = rotateQueue;
@@ -893,6 +935,7 @@ async function showEditor(id, fromSample){
   function onKey(e){
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
     if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z' && !typing){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (e.key===' ' && !typing && !/BUTTON|A/.test(document.activeElement?.tagName) && $('#modal').classList.contains('hidden')){ e.preventDefault(); playEd(false); }
     else if ((e.key==='Delete'||e.key==='Backspace') && E.sel && !typing && $('#modal').classList.contains('hidden')){ e.preventDefault(); removeObject(E.sel); }
     else if (!typing && $('#modal').classList.contains('hidden') && (e.key==='ArrowRight'||e.key==='ArrowLeft')){
       const k = E.cur + (e.key==='ArrowRight'?1:-1); if (k>=0 && k<E.prog.steps.length){ E.cur=k; refresh(); }
