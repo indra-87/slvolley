@@ -636,38 +636,34 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
 .dr-msg{padding:28px 10px;text-align:center;color:#6b7280}
 .dr-prg{white-space:normal;margin:4px 0 2px}
 .dr-prg-tx{margin:0 0 8px;font-size:14px;line-height:1.6;color:#374151}
-.dr-prg-rowwrap{position:relative}
-.dr-prg-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(122px,calc((100% - 24px)/4));gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 2px;padding:2px 2px 6px;scrollbar-width:thin}
-.dr-pc{scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;text-align:left;background:#fff;border:1px solid #e3e7ef;border-radius:14px;padding:10px;min-height:150px;cursor:pointer;font:inherit;color:#111827;transition:border-color .15s,box-shadow .15s,transform .15s}
-.dr-pc:hover{border-color:#b9c4da;box-shadow:0 6px 18px rgba(11,42,94,.08);transform:translateY(-1px)}
-.dr-pc:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}
-.dr-pc .c-hd{display:flex;gap:8px;align-items:flex-start}
-.dr-pc .c-sq{flex:none;width:48px;height:48px;border-radius:10px;background:#0B2A5E;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
-.dr-pc .c-sq b{font-size:21px;font-weight:900}
-.dr-pc .c-sq i{font-style:normal;font-size:10.5px;font-weight:800;opacity:.85;margin-top:3px}
-.dr-pc .c-meta{display:flex;flex-direction:column;gap:2px;min-width:0;padding-top:1px}
-.dr-pc .c-tm{font-size:12.5px;font-weight:800;color:#0B2A5E;line-height:1.3}
-.dr-pc .c-tt{font-size:12.5px;font-weight:700;color:#6b7280;line-height:1.3;overflow-wrap:anywhere}
-.dr-pc .c-meta em{align-self:flex-start;font-style:normal;font-size:10.5px;font-weight:800;background:#F8BE34;color:#0B2A5E;border-radius:5px;padding:1px 5px}
-.dr-pc .c-ls{display:flex;flex-direction:column;gap:3px;flex:1}
-.dr-pc .c-ls span{font-size:14px;font-weight:700;line-height:1.35;padding-left:10px;position:relative;overflow-wrap:anywhere;word-break:keep-all}
-.dr-pc .c-ls span::before{content:'';position:absolute;left:0;top:.55em;width:4px;height:4px;border-radius:50%;background:#F8BE34}
-.dr-pc .c-ls .c-more{font-size:12px;color:#6b7280;font-weight:700}
-.dr-pc .c-ls .c-more::before{display:none}
-.dr-pc .c-ft{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto}
-.dr-pc .c-pvn{font-size:11.5px;font-weight:800;background:#0B2A5E;color:#F8BE34;border-radius:999px;padding:2px 8px;white-space:nowrap}
-.dr-pc .c-go{font-size:12px;font-weight:700;color:#6b7280;margin-left:auto;white-space:nowrap}
-.dr-pc.brk .sq{background:#7b8190}
-.dr-pc.now{border-color:#F8BE34;box-shadow:0 0 0 2px #F8BE34 inset}
-.dr-pc.now .sq{background:#F8BE34;color:#0B2A5E}
-.dr-sc{display:none;position:absolute;top:50%;transform:translateY(-60%);width:34px;height:34px;border-radius:50%;border:1px solid #dfe4ee;background:#fff;color:#0B2A5E;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);z-index:2}
-.dr-sc.prev{left:-10px}.dr-sc.next{right:-10px}
-.dr-prg-rowwrap.ovf .dr-sc{display:block}
-.dr-prg-rowwrap.ovf.at-start .dr-sc.prev,.dr-prg-rowwrap.ovf.at-end .dr-sc.next{display:none}
-.dr-prg-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.dr-prg-meta span{font-size:13px;background:#F3F5FA;border-radius:8px;padding:4px 9px;color:#374151}
-.dr-prg-meta b{color:#0B2A5E;margin-right:6px}
-.dr-prg-rowwrap+.dr-prg-tx,.dr-prg-meta+.dr-prg-tx{margin-top:10px}
+.dr-tl{display:grid;grid-template-columns:repeat(var(--n),minmax(68px,1fr));gap:6px;overflow-x:auto;padding:3px 3px 4px;margin:0 -3px;scrollbar-width:thin}
+.dr-seg{display:flex;flex-direction:column;gap:7px;align-items:stretch;text-align:left;background:none;border:0;padding:2px 0;font:inherit;color:#111827;cursor:pointer;min-width:0}
+.dr-seg .l{display:flex;align-items:baseline;gap:5px;white-space:nowrap;overflow:hidden}
+.dr-seg .l b{font-size:15px;font-weight:900;color:#0B2A5E}
+.dr-seg .l span{font-size:12.5px;color:#6b7280;font-weight:600}
+.dr-seg .bar{height:12px;border-radius:6px;background:#0B2A5E;transition:background .15s}
+.dr-seg.past .bar{background:#c9cfdb}
+.dr-seg.past .l b{color:#6b7280}
+.dr-seg.sel .bar{background:#F8BE34;box-shadow:0 0 0 2.5px #0B2A5E}
+.dr-seg.brk .bar{background:repeating-linear-gradient(45deg,#c9cfdb 0 4px,#e3e7ef 4px 8px)}
+.dr-seg.brk.sel .bar{background:#F8BE34}
+.dr-seg .t{font-size:13.5px;font-weight:800;color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dr-seg.past .t{color:#6b7280;font-weight:700}
+.dr-seg:focus-visible{outline:3px solid #F8BE34;outline-offset:2px;border-radius:6px}
+.dr-pd{background:#F3F5FA;border-radius:14px;padding:12px 14px;margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.dr-pd .h{display:flex;align-items:center;gap:8px}
+.dr-pd .ht{flex:1;min-width:0;font-size:14.5px;font-weight:900;color:#0B2A5E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dr-pd .ht i{font-style:normal;color:#94a3b8;margin:0 2px}
+.dr-pd .more{flex:none;border:0;background:none;font:inherit;font-size:13px;font-weight:700;color:#4b5563;cursor:pointer;padding:2px 0}
+.dr-pd .b{display:flex;align-items:center;gap:10px}
+.dr-pd .nm{flex:1;min-width:0;font-size:15.5px;font-weight:800;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dr-pd .mt{color:#94a3b8;font-weight:600}
+.dr-pvb{flex:none;border:0;border-radius:999px;background:#0B2A5E;color:#F8BE34;font:inherit;font-size:13.5px;font-weight:800;padding:7px 13px;cursor:pointer;white-space:nowrap}
+.dr-pvb:hover{background:#123671}
+.dr-prg-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:12px;font-size:13.5px;color:#4b5563}
+.dr-prg-meta b{color:#0B2A5E}
+.dr-prg-meta i{font-style:normal;color:#94a3b8}
+.dr-pd+.dr-prg-tx,.dr-prg-meta+.dr-prg-tx{margin-top:10px}
 .dr-gi{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
 .dr-gi li{background:#fff;border:1px solid #e3e7ef;border-radius:12px;padding:12px}
 .dr-gi .nm{display:flex;gap:9px;align-items:center}
@@ -678,8 +674,7 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
 .dr-inl{margin:8px 0 0}
 .dr-inl:empty{display:none}
 .dr-gnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:13px;color:#6b7280;font-weight:700}
-@media (hover:none){.dr-prg-rowwrap.ovf .dr-sc{display:none}}
-@media (max-width:600px){.dr-prg-row{grid-auto-columns:calc((100% - 16px)/2.25)}.dr-gi p,.dr-gi .dl{margin-left:0}}
+@media (max-width:600px){.dr-gi p,.dr-gi .dl{margin-left:0}}
 @media (max-width:600px){.dr-ctl .sep{display:none}.dr-box{padding:12px;border-radius:14px}.dr-cap .c{font-size:15px}}
 @media (prefers-reduced-motion:reduce){.dr-pv{transition:none}}`;
   function css() { if (document.getElementById('dr-css')) return; const s = document.createElement('style'); s.id = 'dr-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -919,43 +914,52 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
     const p = parseProgram(text);
     if (!p) return null;
     css();
-    const key = 'p' + (progSeq++);
+    const key = 'p' + (progSeq++), gs = p.groups;
     programs[key] = { p, date: opts.date || '' };
+    // 처음 고른 교시: 오늘이면 지금 시간의 교시(없으면 아직 안 끝난 첫 교시), 아니면 1교시
+    const n = kstNow();
+    let sel = 0;
+    if (opts.date === n.day) {
+      const cur = gs.findIndex(g => isNow(g, opts.date));
+      const next = gs.findIndex(g => g.end ? toMin(g.end) > n.min : g.start ? toMin(g.start) > n.min : false);
+      sel = cur >= 0 ? cur : next >= 0 ? next : gs.length - 1;
+    }
+    programs[key].sel = sel;
     const line = l => `<p class="dr-prg-tx">${esc(l.text)}${l.drills.map(d => `<span class="dr-pv" role="button" tabindex="0" data-drill="${esc(d.id)}">▶ 미리보기</span>`).join('')}</p>`;
-    const card = (g, k) => {
-      const big = g.kind === 'time' ? String(k + 1) : g.label, small = g.kind === 'period' ? '교시' : '';
-      const tm = g.start ? `${esc(g.start)}${g.end ? '<wbr>~' + esc(g.end) : ''}` : '';
-      const names = g.items.map(it => it.name).filter(Boolean);
-      const shown = names.slice(0, 4), more = names.length - shown.length, n = drillCount(g), now = isNow(g, opts.date);
-      return `<button type="button" class="dr-pc${isBreak(g) ? ' brk' : ''}${now ? ' now' : ''}" data-pg="${key}:${k}" aria-label="${esc(groupName(g))} 자세히 보기">
-        <span class="c-hd"><span class="c-sq"><b>${esc(big)}</b>${small ? `<i>${small}</i>` : ''}</span><span class="c-meta">${now ? '<em>진행 중</em>' : ''}${tm ? `<span class="c-tm">${tm}</span>` : ''}${g.kind === 'period' && g.title ? `<span class="c-tt">${esc(g.title)}</span>` : ''}</span></span>
-        ${shown.length ? `<span class="c-ls">${shown.map(x => `<span>${esc(x)}</span>`).join('')}${more > 0 ? `<span class="c-more">+${more}개 더</span>` : ''}</span>` : ''}
-        <span class="c-ft">${n ? `<span class="c-pvn">▶ 미리보기${n > 1 ? ' ' + n : ''}</span>` : ''}<span class="c-go">자세히 ›</span></span>
-      </button>`;
-    };
-    return `<div class="dr-prg">${p.intro.map(line).join('')}
-      <div class="dr-prg-rowwrap"><button type="button" class="dr-sc prev" aria-label="앞 카드">‹</button><div class="dr-prg-row">${p.groups.map(card).join('')}</div><button type="button" class="dr-sc next" aria-label="다음 카드">›</button></div>
-      ${p.meta.length ? `<div class="dr-prg-meta">${p.meta.map(x => `<span><b>${esc(x.k)}</b>${esc(x.v)}</span>`).join('')}</div>` : ''}
+    return `<div class="dr-prg" data-prg="${key}">${p.intro.map(line).join('')}
+      <div class="dr-tl" style="--n:${gs.length}" role="tablist">${gs.map((g, k) => segHtml(g, k, sel, key)).join('')}</div>
+      <div class="dr-pd" data-pd>${detailHtml(key, sel)}</div>
+      ${p.meta.length ? `<div class="dr-prg-meta">${p.meta.map((x, j) => `${j ? '<i>·</i>' : ''}<span><b>${esc(x.k)}</b> ${esc(x.v)}</span>`).join('')}</div>` : ''}
       ${p.outro.map(line).join('')}</div>`;
   }
-  // 카드 줄이 넘치면 ‹ › 버튼 표시 (화면에 붙인 뒤 호출. 안 불러도 옆으로 밀어서 볼 수 있음)
-  function enhance(root) {
-    (root || document).querySelectorAll('.dr-prg-rowwrap').forEach(w => {
-      if (w._dr) return; w._dr = 1;
-      const row = w.querySelector('.dr-prg-row');
-      const upd = () => {
-        const ovf = row.scrollWidth > row.clientWidth + 4;
-        w.classList.toggle('ovf', ovf);
-        w.classList.toggle('at-start', row.scrollLeft < 4);
-        w.classList.toggle('at-end', row.scrollLeft + row.clientWidth > row.scrollWidth - 4);
-      };
-      row.addEventListener('scroll', upd, { passive: true });
-      if (window.ResizeObserver) { const ro = new ResizeObserver(upd); ro.observe(row); } else window.addEventListener('resize', upd);
-      w.querySelector('.prev').onclick = e => { e.stopPropagation(); row.scrollBy({ left: -row.clientWidth * .8, behavior: 'smooth' }); };
-      w.querySelector('.next').onclick = e => { e.stopPropagation(); row.scrollBy({ left: row.clientWidth * .8, behavior: 'smooth' }); };
-      upd();
-    });
+  const segLabel = (g, k) => g.kind === 'period' ? `${g.label}교시` : g.kind === 'num' ? `${g.label}번` : `${k + 1}`;
+  const segTitle = g => g.title || (g.items[0] && g.items[0].name) || '';
+  function segHtml(g, k, sel, key) {
+    const st = k < sel ? 'past' : k === sel ? 'sel' : 'next';
+    return `<button type="button" class="dr-seg ${st}${isBreak(g) ? ' brk' : ''}" role="tab" aria-selected="${k === sel}" data-pgsel="${key}:${k}">
+      <span class="l"><b>${esc(segLabel(g, k))}</b>${g.start ? `<span>${esc(g.start)}</span>` : ''}</span>
+      <span class="bar"></span>
+      <span class="t">${esc(segTitle(g))}</span>
+    </button>`;
   }
+  function detailHtml(key, k) {
+    const P = programs[key], g = P.p.groups[k];
+    const tm = g.start ? `${g.start}${g.end ? '~' + g.end : ''}` : '';
+    const head = [g.kind === 'period' ? `${g.label} 교시` : g.kind === 'num' ? `${g.label}번` : '', g.kind !== 'time' || !g.start ? tm : tm, g.kind === 'period' ? g.title : ''].filter(Boolean);
+    const names = g.items.map(it => it.name).filter(Boolean);
+    const n = drillCount(g);
+    return `<div class="h"><span class="ht">${head.map(esc).join(' <i>·</i> ')}</span><button type="button" class="more" data-pg="${key}:${k}">자세히 ›</button></div>
+      <div class="b"><span class="nm">${names.length ? names.map(esc).join(' · ') : '<span class="mt">내용 없음</span>'}</span>${n ? `<button type="button" class="dr-pvb" data-pgpv="${key}:${k}">▶ 미리보기${n > 1 ? ' ' + n : ''}</button>` : ''}</div>`;
+  }
+  function selectSeg(key, k) {
+    const root = document.querySelector(`.dr-prg[data-prg="${key}"]`), P = programs[key];
+    if (!root || !P) return;
+    P.sel = k;
+    root.querySelectorAll('.dr-seg').forEach((b, j) => { b.classList.toggle('past', j < k); b.classList.toggle('sel', j === k); b.classList.toggle('next', j > k); b.setAttribute('aria-selected', j === k); });
+    root.querySelector('[data-pd]').innerHTML = detailHtml(key, k);
+  }
+  // 예전 호출과 맞추기 위해 남겨 둠 (이제 할 일 없음)
+  function enhance() {}
 
   /* ---------- 교시 상세보기 창 (카드를 누르면) ---------- */
   function openGroup(key, k) {
@@ -969,7 +973,7 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
       stop();
       const g = gs[i], tm = g.start ? `${g.start}${g.end ? '~' + g.end : ''}` : '';
       o.el.innerHTML = `
-        <div class="dr-hd"><div class="t"><span class="cat">${esc(groupName(g))}${tm && g.kind !== 'time' ? ' · ' + esc(tm) : ''}</span><h3>${esc(g.title || (g.kind === 'time' ? tm : groupName(g)))}</h3>${isNow(g, P.date) ? '<div class="m" style="color:#b45309;font-weight:800">지금 진행 중</div>' : ''}</div><button class="dr-x" aria-label="닫기">✕</button></div>
+        <div class="dr-hd"><div class="t"><span class="cat">${esc(groupName(g))}${tm && g.kind !== 'time' ? ' · ' + esc(tm) : ''}</span><h3>${esc(g.title || (g.kind === 'time' ? tm : groupName(g)))}</h3></div><button class="dr-x" aria-label="닫기">✕</button></div>
         <ol class="dr-gi">${g.items.map((it, j) => `<li>
           <div class="nm"><b>${j + 1}</b><span>${esc(it.name || '(이름 없음)')}</span></div>
           ${it.desc.map(d => `<p>${esc(d)}</p>`).join('')}
@@ -1008,6 +1012,16 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
   const hasToken = text => new RegExp(TOKEN.source).test(String(text || ''));
   // [미리보기]는 버튼(카드) 안에 들어 있어도 카드가 열리지 않고 미리보기만 열리게 (캡처 단계에서 처리)
   function delegate(e) {
+    const sg = e.target.closest && e.target.closest('[data-pgsel],[data-pgpv]');
+    if (sg) {
+      if (e.type === 'keydown') return;
+      e.preventDefault(); e.stopPropagation();
+      if (sg.dataset.pgsel) { const [k, i] = sg.dataset.pgsel.split(':'); selectSeg(k, +i); return; }
+      const [k, i] = sg.dataset.pgpv.split(':'), g = programs[k] && programs[k].p.groups[+i];
+      const ds = g ? g.items.flatMap(it => it.drills) : [];
+      if (ds.length === 1) open(ds[0].id); else openGroup(k, +i); // 훈련이 하나면 바로 재생, 여러 개면 교시 상세보기
+      return;
+    }
     const pg = e.target.closest && e.target.closest('[data-pg]');
     if (pg && !e.target.closest('[data-drill]')) {
       if (e.type === 'keydown') return; // 카드는 <button>이라 Enter·Space가 click으로 들어옴
