@@ -75,6 +75,12 @@ a.btn.primary{color:#fff}
 .stepchip.add{border-style:dashed;display:flex;align-items:center;justify-content:center;color:var(--navy);font-weight:800;font-size:13px;width:96px}
 .steps-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #eStage svg{max-height:max(260px,calc(100vh - 300px))}
+.menu{position:absolute;top:calc(100% + 4px);left:0;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:4px;display:flex;flex-direction:column;min-width:150px}
+.menu button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:7px;font-size:14px;font-weight:700}
+.menu button:hover{background:#f1f4fa}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.swatches button{width:28px;height:28px;border-radius:8px;border:2px solid #e2e6ef;padding:0}
+.swatches button.on{outline:3px solid var(--navy);outline-offset:1px}
 .btn.play{background:#e8f6ef;border-color:#b6e3cb;color:#065f46}
 .btn.play.on{background:#065f46;border-color:#065f46;color:#fff}
 .playing-badge{position:absolute;left:10px;top:10px;background:rgba(6,95,70,.92);color:#fff;font-size:12.5px;font-weight:800;border-radius:8px;padding:4px 9px;pointer-events:none}
@@ -129,7 +135,7 @@ a.btn.primary{color:#fff}
 <script src="assets/drill.js"></script>
 <script>
 {
-const { COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE, esc, clone, dist, normalize, rpc, makeSvg, renderScene, legendHtml, createPlayer } = DRILL;
+const { COLORS, TYPE_NAME, NOTE, SHAPES, SHAPE_COLORS, TEXT_STYLES, TEXT_SIZES, ACTIONS, ACTION_GROUPS, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE, esc, clone, dist, normalize, rpc, makeSvg, renderScene, legendHtml, createPlayer } = DRILL;
 const DRAFT_KEY = 'vdrill-draft-v1';
 if (/[?&]embed/.test(location.search)) document.body.classList.add('embed');
 DRILL.css();
@@ -355,6 +361,16 @@ async function showEditor(id, fromSample){
             <button class="btn sm" data-add="player"><i class="dot" style="background:${COLORS.player}"></i>연수생</button>
             <button class="btn sm" data-add="ball"><i class="dot" style="background:#fde047;border:2px solid #1e3a8a"></i>공</button>
             <button class="btn sm" data-add="cone"><i class="dot" style="background:${COLORS.cone};border-radius:2px"></i>콘</button>
+            <button class="btn sm" data-add="text" title="코트 위에 글 상자를 올려요">💬 설명</button>
+            <span style="position:relative;display:inline-flex">
+              <button class="btn sm" id="eShapeBtn" title="네모·동그라미·화살표를 올려요">◻︎ 도형 ▾</button>
+              <div class="menu hidden" id="eShapeMenu">
+                <button data-shape="rect">▭ 네모 구역</button>
+                <button data-shape="circle">◯ 동그라미</button>
+                <button data-shape="arrow">➝ 화살표</button>
+                <button data-shape="arrow-dash">⇢ 점선 화살표</button>
+              </div>
+            </span>
           </div>
           <div class="grp">
             <button class="btn sm" id="eQueue" title="연수생들을 한 줄로 세웁니다">☰ 줄 세우기</button>
@@ -512,7 +528,8 @@ async function showEditor(id, fromSample){
   }
   function drawObjPanel(){
     const P = $('#eObjPanel'), o = E.sel && obj(E.sel);
-    if (!o){ P.innerHTML = `<h4>선택한 대상</h4><p class="hint">코트 위의 사람이나 공을 누르면 여기서 이름표, 동작, 공 궤적을 바꿀 수 있어요.</p>`; return; }
+    if (!o){ P.innerHTML = `<h4>선택한 대상</h4><p class="hint">코트 위의 사람이나 공, 설명, 도형을 누르면 여기서 바꿀 수 있어요.</p>`; return; }
+    if (NOTE(o.type)) return drawNotePanel(P, o);
     const s = step(), person = o.type==='coach'||o.type==='player';
     const act = s.act[o.id] || '';
     const custom = act && !ACTIONS.includes(act);
@@ -549,7 +566,66 @@ async function showEditor(id, fromSample){
     }
     return {...base};
   }
+  /* 설명·도형 설정: 글, 모양, 색, 보이는 단계 */
+  function visMode(o){
+    const st = E.prog.steps, i = E.cur, h = k => !!st[k].hide[o.id];
+    if (st.every((_,k)=>!h(k))) return 'all';
+    if (!h(i) && st.every((_,k)=> k===i ? true : h(k))) return 'only';
+    if (st.every((_,k)=> k<i ? h(k) : !h(k))) return 'from';
+    return 'custom';
+  }
+  function setVis(o, m){
+    snapshot();
+    E.prog.steps.forEach((st,k)=>{ const hide = m==='all' ? false : m==='only' ? k!==E.cur : k<E.cur; if (hide) st.hide[o.id]=true; else delete st.hide[o.id]; });
+    refresh(); changed();
+  }
+  function drawNotePanel(P, o){
+    const vm = visMode(o), hiddenHere = !!step().hide[o.id];
+    const seg = (id, items, cur) => `<div class="seg" id="${id}">${items.map(([v,n])=>`<button data-v="${v}" class="${v===cur?'on':''}">${n}</button>`).join('')}</div>`;
+    P.innerHTML = `
+      <h4>${o.type==='text' ? '💬 설명' : '◻︎ ' + SHAPES[o.kind]}</h4>
+      ${o.type==='text' ? `
+        <div class="field"><label>설명 글 (Enter로 줄 바꿈, 6줄까지)</label><textarea id="oText" maxlength="120" rows="3">${esc(o.text)}</textarea></div>
+        <div class="field"><label>상자 모양</label>${seg('oStyle', Object.entries(TEXT_STYLES).map(([k,v])=>[k,v.name]), o.style)}</div>
+        <div class="field"><label>글자 크기</label>${seg('oSize', Object.entries(TEXT_SIZES).map(([k,v])=>[k,v.name]), o.size)}</div>`
+      : `
+        <div class="field"><label>모양</label>${seg('oKind', Object.entries(SHAPES), o.kind)}</div>
+        <div class="field"><label>색</label><div class="swatches" id="oColor">${SHAPE_COLORS.map(c=>`<button data-v="${c}" class="${c===o.color?'on':''}" style="background:${c}" title="${c}"></button>`).join('')}</div></div>
+        <div class="field"><label>선</label>${seg('oDash', [['0','실선'],['1','점선']], o.dash?'1':'0')}</div>
+        ${o.kind!=='arrow' ? `<div class="field"><label>안쪽 채우기</label>${seg('oFill', [['1','반투명 채우기'],['0','비우기']], o.fill?'1':'0')}</div>` : ''}
+        <p class="hint">${o.kind==='arrow' ? '양쪽 끝의 흰 점을 끌어서 방향과 길이를 바꿔요.' : '오른쪽 아래 흰 점을 끌어서 크기를 바꿔요.'}</p>`}
+      <div class="field" style="margin-top:8px"><label>보이는 단계</label>${seg('oVis', [['all','모든 단계'],['only',`${E.cur+1}단계만`],['from',`${E.cur+1}단계부터`]], vm)}
+        ${vm==='custom' ? `<p class="hint" style="margin-top:4px">일부 단계에서만 보이도록 설정돼 있어요.${hiddenHere?' <b>지금 단계에서는 숨겨져 있어요.</b>':''}</p>` : ''}</div>
+      <button class="btn sm danger" id="oDel">이 ${TYPE_NAME[o.type]} 지우기</button>`;
+    const segOn = (id, fn) => { const el = $('#'+id); if (el) el.onclick = e => { const b = e.target.closest('[data-v]'); if (b) fn(b.dataset.v); }; };
+    const set = (fn) => { snapshot(); fn(); refresh(); changed(); };
+    const tx = $('#oText');
+    if (tx) tx.addEventListener('input', e => { if (!e.target._snap){ snapshot(); e.target._snap = true; } o.text = e.target.value.split('\n').slice(0,6).join('\n'); drawStage(); changed(); drawTools(); });
+    segOn('oStyle', v => set(()=>o.style=v));
+    segOn('oSize', v => set(()=>o.size=v));
+    segOn('oKind', v => set(()=>{ o.kind=v; if (v!=='arrow' && o.w<.5){ o.w=3; o.h=2; } }));
+    segOn('oColor', v => set(()=>o.color=v));
+    segOn('oDash', v => set(()=>o.dash=v==='1'));
+    segOn('oFill', v => set(()=>o.fill=v==='1'));
+    segOn('oVis', v => setVis(o, v));
+    $('#oDel').onclick = () => removeObject(o.id);
+  }
+  function viewCenter(){ const v = VIEWS[E.prog.court]; return {x:r2(v.x+v.w/2), y:r2(v.y+v.h*.3)}; }
+  function addNote(type, extra){
+    snapshot();
+    const id = uid(type[0]);
+    const o = normalizeOne({id, type, label:'', ...extra});
+    E.prog.objects.push(o);
+    const n = E.prog.objects.filter(x=>NOTE(x.type)).length - 1;
+    const c = viewCenter(), pos = {x:r2(c.x + (n%3)*.8), y:r2(c.y + (n%3)*.6)};
+    E.prog.steps.forEach(s => s.pos[id] = {...pos});
+    E.sel = id; refresh(); changed();
+    if (type==='text') setTimeout(()=>{ const t=$('#oText'); if (t){ t.focus(); t.select(); } }, 30);
+    toast(type==='text' ? '오른쪽에서 설명 글을 고치고, 끌어서 옮기세요.' : '끌어서 옮기고, 흰 점을 끌어서 크기·방향을 바꾸세요.');
+  }
+  const normalizeOne = o => DRILL.normalize({objects:[o], steps:[{}]}).objects[0];
   function addObject(type){
+    if (type==='text') return addNote('text', {text:'설명을 입력하세요', style:'white', size:'m'});
     snapshot();
     const id = uid(type[0]);
     const n = E.prog.objects.filter(o=>o.type===type).length;
@@ -570,7 +646,7 @@ async function showEditor(id, fromSample){
   function removeObject(id){
     snapshot();
     E.prog.objects = E.prog.objects.filter(o=>o.id!==id);
-    E.prog.steps.forEach(s=>{ delete s.pos[id]; delete s.act[id]; delete s.arc[id]; delete s.bend[id]; });
+    E.prog.steps.forEach(s=>{ delete s.pos[id]; delete s.act[id]; delete s.arc[id]; delete s.bend[id]; delete s.hide[id]; });
     if (E.prog.queue){ E.prog.queue.members = E.prog.queue.members.filter(m=>m!==id); }
     E.sel = null; refresh(); changed();
   }
@@ -585,6 +661,11 @@ async function showEditor(id, fromSample){
     if (!g){ if (E.sel){ E.sel=null; drawStage(); drawObjPanel(); } return; }
     e.preventDefault();
     const id = g.dataset.id, o = obj(id), s = step();
+    const hd = e.target.closest('[data-handle]');
+    if (hd && o.type==='shape'){ // 도형 크기·끝점 손잡이
+      drag = {id, o, handle:hd.dataset.handle, start:svgPt(e), from:{...s.pos[id]}, moved:false, carried:[], snap:JSON.stringify({prog:E.prog, cur:E.cur})};
+      svg.setPointerCapture(e.pointerId); return;
+    }
     E.sel = id;
     const start = svgPt(e), from = {...s.pos[id]};
     const carried = (o.type==='coach'||o.type==='player')
@@ -596,12 +677,20 @@ async function showEditor(id, fromSample){
   svg.addEventListener('pointermove', e=>{
     if (!drag) return;
     const p = svgPt(e), v = VIEWS[E.prog.court];
+    if (drag.handle){
+      drag.moved = true;
+      const o = drag.o, c = drag.from, px = Math.max(v.x, Math.min(v.x+v.w, p.x)), py = Math.max(v.y, Math.min(v.y+v.h, p.y));
+      if (drag.handle==='size'){ o.w = r2(Math.max(.5, Math.abs(px-c.x)*2)); o.h = r2(Math.max(.5, Math.abs(py-c.y)*2)); }
+      else if (drag.handle==='end'){ o.dx = r2(px-c.x); o.dy = r2(py-c.y); }
+      else { const ex = c.x+o.dx, ey = c.y+o.dy; E.prog.steps.forEach(st=>st.pos[o.id]={x:r2(px),y:r2(py)}); o.dx = r2(ex-px); o.dy = r2(ey-py); drag.from = {x:r2(px),y:r2(py)}; }
+      drawStage(); return;
+    }
     let dx = p.x-drag.start.x, dy = p.y-drag.start.y;
     if (!drag.moved && Math.hypot(dx,dy) < 0.12) return;
     drag.moved = true;
     const nx = Math.max(v.x+.3, Math.min(v.x+v.w-.3, drag.from.x+dx)), ny = Math.max(v.y+.3, Math.min(v.y+v.h-.3, drag.from.y+dy));
     dx = nx-drag.from.x; dy = ny-drag.from.y;
-    const targets = drag.o.type==='cone' ? E.prog.steps : [step()];
+    const targets = (drag.o.type==='cone' || NOTE(drag.o.type)) ? E.prog.steps : [step()];
     for (const s of targets){
       s.pos[drag.id] = {x:r2(nx), y:r2(ny)};
       if (s===step()) for (const c of drag.carried) s.pos[c.id] = {x:r2(c.from.x+dx), y:r2(c.from.y+dy)};
@@ -629,7 +718,7 @@ async function showEditor(id, fromSample){
   function addStep(){
     snapshot();
     const s = step();
-    const ns = {caption:'', dur:s.dur||1.4, pos:clone(s.pos), act:{}, arc:{}, bend:{}};
+    const ns = {caption:'', dur:s.dur||1.4, pos:clone(s.pos), act:{}, arc:{}, bend:{}, hide:{...s.hide}};
     E.prog.steps.splice(E.cur+1, 0, ns); E.cur++;
     refresh(); changed();
     toast(`${E.cur+1}단계를 만들었어요. 움직일 사람·공을 새 위치로 끌어다 놓으세요.`);
@@ -650,7 +739,7 @@ async function showEditor(id, fromSample){
     if (off.length) order = [...onSlot.map(x=>x.id), ...off];
     else { const ids = onSlot.map(x=>x.id); order = [...ids.slice(1), ids[0]]; }
     snapshot();
-    const ns = {caption:'받은 사람은 줄 맨 뒤로 가고, 나머지는 한 칸씩 앞으로 옵니다.', dur:s.dur||1.4, pos:clone(s.pos), act:{}, arc:{}, bend:{}};
+    const ns = {caption:'받은 사람은 줄 맨 뒤로 가고, 나머지는 한 칸씩 앞으로 옵니다.', dur:s.dur||1.4, pos:clone(s.pos), act:{}, arc:{}, bend:{}, hide:{...s.hide}};
     const backId = off.length ? null : onSlot[0].id;
     order.forEach((id,k)=>{
       const sl = slots[Math.min(k, slots.length-1)];
@@ -856,7 +945,8 @@ async function showEditor(id, fromSample){
     const add = stepClip.steps.map(s => {
       const ns = clone(s);
       ns.pos = {}; for (const id of ids) ns.pos[id] = clone(s.pos[id] || base[id]); // 지금 있는 대상만, 없으면 현재 위치
-      for (const k of ['act','arc','bend']) for (const id of Object.keys(ns[k])) if (!ids.has(id)) delete ns[k][id];
+      ns.hide = ns.hide || {};
+      for (const k of ['act','arc','bend','hide']) for (const id of Object.keys(ns[k])) if (!ids.has(id)) delete ns[k][id];
       return ns;
     });
     E.prog.steps.splice(E.cur+1, 0, ...add);
@@ -920,6 +1010,14 @@ async function showEditor(id, fromSample){
   $('#eQueue').onclick = openQueueModal;
   $('#eUndo').onclick = undo; $('#eRedo').onclick = redo;
   $('#eCourt').onclick = e => { const b=e.target.closest('[data-court]'); if(!b || b.dataset.court===E.prog.court) return; snapshot(); E.prog.court=b.dataset.court; refresh(); changed(); };
+  $('#eShapeBtn').onclick = e => { e.stopPropagation(); $('#eShapeMenu').classList.toggle('hidden'); };
+  $('#eShapeMenu').onclick = e => {
+    const b = e.target.closest('[data-shape]'); if (!b) return;
+    $('#eShapeMenu').classList.add('hidden');
+    const k = b.dataset.shape;
+    addNote('shape', k==='arrow-dash' ? {kind:'arrow', dash:true, color:'#ffffff', fill:false} : k==='arrow' ? {kind:'arrow', color:'#F8BE34', fill:false} : {kind:k, color:'#F8BE34'});
+  };
+  document.addEventListener('click', e => { if (!e.target.closest('#eShapeMenu') && !e.target.closest('#eShapeBtn')) $('#eShapeMenu')?.classList.add('hidden'); });
   $('#ePlayStep').onclick = () => playEd(false);
   $('#ePlayFrom').onclick = () => playEd(true);
   $('#eSteps').onclick = e => { if (e.target.closest('#eAddStep2')) return addStep(); const b=e.target.closest('[data-k]'); if(!b) return; E.cur=+b.dataset.k; refresh(); };
