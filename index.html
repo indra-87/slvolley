@@ -110,6 +110,10 @@ header .me .av{width:28px;height:28px;border-radius:50%;background:var(--yellow)
 .ncard-home.prog .hd b i{color:var(--navy)}
 .ncard-home.prog .hd span{background:var(--navy);color:var(--yellow);font-size:13px;font-weight:700;border-radius:999px;padding:3px 11px;white-space:nowrap}
 .ncard-home.prog .it p{-webkit-line-clamp:unset;display:block}
+.ncard-home.prog .it-wrap{border-top:1px solid #EEF0F4;padding-bottom:12px}
+.ncard-home.prog .it-wrap:first-child{border-top:0}
+.ncard-home.prog .it-wrap .it{padding-bottom:8px}
+.ncard-home.prog .bd{padding-bottom:4px}
 .sec-t{display:flex;justify-content:space-between;align-items:baseline;margin:0 2px 10px}
 .sec-t b{font-size:16px}
 .tiles{display:grid;background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
@@ -1072,10 +1076,15 @@ async function loadHomeNotices() {
   $('hpT').innerHTML = `<i class="fa-solid fa-calendar-day"></i>${pd === t ? '오늘의' : pd === tmr ? '내일의' : '다음'} 연수 프로그램`;
   $('hpDate').textContent = prog.length ? fmtD(pd) : '';
   prog.forEach(n => {
+    // 시간표·번호 줄은 항목 카드로 (assets/drill.js renderProgram), 아니면 원래처럼 글로
+    const cards = n.body && window.DRILL ? DRILL.renderProgram(n.body, { date: n.date }) : null;
+    const w = document.createElement('div'); w.className = 'it-wrap';
     const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
-    b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body ? `<p>${richBody(n.body)}</p>` : ''}`;
+    b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body && !cards ? `<p>${richBody(n.body)}</p>` : ''}`;
     b.onclick = () => { openId = n.id; go('notices'); };
-    pbox.append(b);
+    w.append(b);
+    if (cards) { const c = document.createElement('div'); c.className = 'cards'; c.innerHTML = cards; w.append(c); }
+    pbox.append(w);
   });
   const list = notices.filter(n => !prog.includes(n)).slice(0, 3);
   const box = $('hnList'); box.innerHTML = '';
@@ -1118,7 +1127,7 @@ function renderNotices() {
     const when = n.kind === 'program' && n.date ? fmtD(n.date) + ' 프로그램' : new Date(n.created_at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
     c.innerHTML = `<div class="h"><span class="kind ${n.kind}">${n.kind === 'program' ? '프로그램' : '공지'}</span>
       <div class="t"><b>${n.pinned ? '📌 ' : ''}${esc(n.title)}</b><span>${esc(when)}${n.author ? ' · ' + esc(n.author) : ''}</span></div>${n.read ? '' : '<span class="dot" title="안 읽음"></span>'}</div>
-      <div class="body hidden">${n.body ? richBody(n.body) : '<span class="muted">(내용 없음)</span>'}</div>`;
+      <div class="body hidden">${n.body ? ((n.kind === 'program' && window.DRILL && DRILL.renderProgram(n.body, { date: n.date })) || richBody(n.body)) : '<span class="muted">(내용 없음)</span>'}</div>`;
     const body = c.querySelector('.body');
     const open = () => {
       body.classList.toggle('hidden');
