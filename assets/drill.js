@@ -260,6 +260,21 @@
     const done = byLabel.indexOf(act) + 1;
     return { order, active: act, activeLabel: labelOf(act), left: Math.max(0, order.length - done), total: order.length };
   }
+  // 설명 속 사람 번호 바꾸기 (lab: 이름표 → 새 이름표). 한 번에 바꿔서 2→3, 3→4가 겹치지 않게.
+  //   "2번", "2번째", "두 번째", "두번째", "둘째", "세터번" 모두
+  const ORD = ['', '첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열', '열한', '열두', '열세', '열네', '열다섯', '열여섯', '열일곱', '열여덟', '열아홉', '스무'];
+  const ORD2 = ['', '첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째', '일곱째', '여덟째', '아홉째', '열째', '열한째', '열두째', '열셋째', '열넷째', '열다섯째', '열여섯째', '열일곱째', '열여덟째', '열아홉째', '스무째'];
+  const byLen = a => a.slice(1).sort((x, y) => y.length - x.length).join('|');
+  const RE_LABEL = new RegExp(`(${byLen(ORD)})(\\s?)번째|(${byLen(ORD2)})|(\\d+)번|([^\\s\\d,.()]{1,3})번`, 'g');
+  function relabel(text, lab) {
+    const to = n => { const m = lab[String(n)]; return m != null && /^\d+$/.test(m) ? +m : null; };
+    return String(text || '').replace(RE_LABEL, (all, ow, sp, o2, dg, wl) => {
+      if (ow) { const m = to(ORD.indexOf(ow)); return m == null ? all : (ORD[m] ? ORD[m] + sp + '번째' : m + '번째'); }
+      if (o2) { const m = to(ORD2.indexOf(o2)); return m == null ? all : (ORD2[m] || m + '번째'); }
+      if (dg) return lab[dg] != null ? lab[dg] + '번' : all;
+      return lab[wl] != null ? lab[wl] + '번' : all;
+    });
+  }
   function repeatSteps(prog, a, b, times) {
     a = Math.max(1, a);
     const order = cycleOrder(prog, a), n = order.length;
@@ -276,7 +291,7 @@
         for (const [id, v] of Object.entries(s.act)) ns.act[sig[id] || id] = v;
         for (const [id, v] of Object.entries(s.bend)) ns.bend[sig[id] || id] = v;
         // 설명 속 "2번" → "3번" (한꺼번에 바꿔서 2→3, 3→4가 겹치지 않게)
-        ns.caption = s.caption.replace(/(\d+|[^\s\d,.()]{1,3})번/g, (m, l) => lab[l] != null ? lab[l] + '번' : m);
+        ns.caption = relabel(s.caption, lab);
         out.push(ns);
       }
     }
@@ -918,7 +933,7 @@
 
   window.DRILL = {
     COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
-    esc, clone, dist, normalize, fromScript, aiContext, applyAi, repeatInfo, repeatSteps, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
+    esc, clone, dist, normalize, fromScript, aiContext, applyAi, repeatInfo, repeatSteps, relabel, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
     open, pick, renderText, renderProgram, parseProgram, enhance, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
 })();
