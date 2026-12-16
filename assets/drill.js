@@ -8,7 +8,13 @@
   const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxanV2dWZsaW5ucnBlbXFjYWZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg0NzAzMjQsImV4cCI6MjA5NDA0NjMyNH0.E4sJv1gM9TbWG-2o90aH8wJXZMLRY_uLQ9fgWARX1Ro';
 
   const COLORS = { coach: '#e11d48', player: '#2563eb', ball: '#d97706', cone: '#f97316' };
-  const TYPE_NAME = { coach: '강사', player: '연수생', ball: '공', cone: '콘' };
+  const TYPE_NAME = { coach: '강사', player: '연수생', ball: '공', cone: '콘', text: '설명', shape: '도형' };
+  // 설명·도형 (코트 위 표시). 위치는 모든 단계 같음, 단계별로 숨길 수 있음(step.hide)
+  const NOTE = t => t === 'text' || t === 'shape';
+  const SHAPES = { rect: '네모 구역', circle: '동그라미', arrow: '화살표' };
+  const SHAPE_COLORS = ['#F8BE34', '#ffffff', '#e11d48', '#2563eb', '#16a34a', '#111827'];
+  const TEXT_STYLES = { white: { bg: '#ffffff', fg: '#111827', name: '흰 상자' }, navy: { bg: '#0B2A5E', fg: '#ffffff', name: '남색 상자' }, yellow: { bg: '#F8BE34', fg: '#0B2A5E', name: '노란 상자' }, plain: { bg: null, fg: '#ffffff', name: '글자만' } };
+  const TEXT_SIZES = { s: { k: .32, name: '작게' }, m: { k: .45, name: '보통' }, l: { k: .65, name: '크게' } };
   // 동작 분류 (편집기 버튼 순서). pose: 코트 위에서 보이는 자세·효과
   const ACTION_GROUPS = [
     ['이동', ['이동', '달리기', '대기', '맨 뒤로', '공 줍기']],
@@ -65,7 +71,11 @@
     prog.court = VIEWS[prog.court] ? prog.court : 'full';
     prog.objects = Array.isArray(prog.objects) ? prog.objects : [];
     prog.steps = Array.isArray(prog.steps) && prog.steps.length ? prog.steps : [{ caption: '', dur: 1.4, pos: {}, act: {}, arc: {}, bend: {} }];
-    prog.steps.forEach(s => { s.pos = s.pos || {}; s.act = s.act || {}; s.arc = s.arc || {}; s.bend = s.bend || {}; s.dur = +s.dur || 1.4; s.caption = s.caption || ''; });
+    prog.steps.forEach(s => { s.pos = s.pos || {}; s.act = s.act || {}; s.arc = s.arc || {}; s.bend = s.bend || {}; s.hide = s.hide || {}; s.dur = +s.dur || 1.4; s.caption = s.caption || ''; });
+    prog.objects.forEach(o => {
+      if (o.type === 'text') { o.text = String(o.text ?? o.label ?? '설명'); o.style = TEXT_STYLES[o.style] ? o.style : 'white'; o.size = TEXT_SIZES[o.size] ? o.size : 'm'; }
+      if (o.type === 'shape') { o.kind = SHAPES[o.kind] ? o.kind : 'rect'; o.color = o.color || '#F8BE34'; o.w = +o.w || 3; o.h = +o.h || 2; o.dx = isFinite(+o.dx) && o.dx !== undefined ? +o.dx : 2.5; o.dy = isFinite(+o.dy) && o.dy !== undefined ? +o.dy : 0; o.fill = o.fill !== false; o.dash = !!o.dash; }
+    });
     if (prog.queue && !(prog.queue.slots && prog.queue.slots.length)) prog.queue = null;
     return prog;
   }
@@ -160,7 +170,7 @@
     const base = mode === 'edit' ? Math.max(0, k - 1) : k;
     const pos = prog.steps[base].pos, state = {};
     for (const o of prog.objects) {
-      const p = pos[o.id]; if (!p) continue;
+      const p = pos[o.id]; if (!p || NOTE(o.type)) continue;
       const h = o.type === 'ball' ? holderOf(prog, pos, o.id) : null;
       state[o.id] = h || [r2(p.x), r2(p.y)];
     }
@@ -168,7 +178,7 @@
     const cur = prog.steps[k];
     return {
       court: prog.court,
-      objects: prog.objects.map(o => ({ id: o.id, type: o.type, label: o.label })),
+      objects: prog.objects.filter(o => !NOTE(o.type)).map(o => ({ id: o.id, type: o.type, label: o.label })),
       queue: prog.queue ? { members: prog.queue.members, slots: prog.queue.slots.map(s => [s.x, s.y]) } : null,
       steps: prog.steps.map((s, i) => ({ n: i + 1, caption: s.caption || (i === 0 ? '시작 위치' : '') })),
       at: k + 1,
@@ -209,15 +219,16 @@
     if (mode === 'edit') {
       if (k === 0) { // 시작 위치를 고치면 그 위치를 그대로 쓰고 동작·궤적은 비움
         const oldPos = clone(prog.steps[0].pos);
-        prog.steps[0] = { ...steps[0], act: {}, arc: {}, bend: {}, dur: prog.steps[0].dur };
+        prog.steps[0] = { ...steps[0], act: {}, arc: {}, bend: {}, dur: prog.steps[0].dur, hide: { ...prog.steps[0].hide } };
         carryForward(prog, 0, oldPos);
       } else {
         const oldPos = clone(prog.steps[k].pos);
-        prog.steps[k] = { ...steps[0], dur: prog.steps[k].dur };
+        prog.steps[k] = { ...steps[0], dur: prog.steps[k].dur, hide: { ...prog.steps[k].hide } };
         carryForward(prog, k, oldPos);
       }
       return 1;
     }
+    steps.forEach(st => st.hide = { ...prog.steps[k].hide }); // 보이던 설명·도형은 계속 보이게
     prog.steps.splice(k + 1, 0, ...steps);
     // 새 단계로 자리를 옮긴 대상은 뒤에 원래 있던 단계에서도 그 자리에 있도록
     carryForward(prog, k + steps.length, prog.steps[k].pos);
@@ -286,7 +297,7 @@
       const sig = {}; order.forEach((id, i) => sig[id] = order[(i + r) % n]); // 역할 이동: i번째 자리 → i+r번째 사람
       const lab = {}; order.forEach(id => { if (labelOf(id)) lab[labelOf(id)] = labelOf(sig[id]); });
       for (const s of tpl) {
-        const ns = { caption: s.caption, dur: s.dur, pos: {}, act: {}, arc: { ...s.arc }, bend: {} };
+        const ns = { caption: s.caption, dur: s.dur, pos: {}, act: {}, arc: { ...s.arc }, bend: {}, hide: { ...s.hide } };
         for (const [id, p] of Object.entries(s.pos)) ns.pos[sig[id] || id] = { ...p };
         for (const [id, v] of Object.entries(s.act)) ns.act[sig[id] || id] = v;
         for (const [id, v] of Object.entries(s.bend)) ns.bend[sig[id] || id] = v;
@@ -343,7 +354,7 @@
       S('path', { d: 'M0,0 L10,5 L0,10 z', fill: COLORS[k] }, m);
     }
     svg._pre = pre;
-    svg._g = { court: S('g', {}, svg), slots: S('g', {}, svg), trails: S('g', {}, svg), objs: S('g', {}, svg), badges: S('g', { 'pointer-events': 'none' }, svg) };
+    svg._g = { court: S('g', {}, svg), slots: S('g', {}, svg), anno: S('g', {}, svg), trails: S('g', {}, svg), objs: S('g', {}, svg), notes: S('g', {}, svg), badges: S('g', { 'pointer-events': 'none' }, svg) };
     svg._view = null;
     return svg;
   }
@@ -426,12 +437,65 @@
       hand(.52, .24, .11);
     }
   }
+  /* 설명·도형 그리기 (편집기에서는 고른 것에 크기·끝점 손잡이) */
+  function arrowMarker(svg, color) {
+    const id = svg._pre + 'ar' + color.replace(/[^0-9a-z]/gi, '');
+    if (!svg.querySelector('#' + id)) {
+      const m = S('marker', { id, viewBox: '0 0 10 10', refX: '5', refY: '5', markerWidth: '3.2', markerHeight: '3.2', orient: 'auto' }, svg.querySelector('defs'));
+      S('path', { d: 'M0,0 L10,5 L0,10 z', fill: color }, m);
+    }
+    return id;
+  }
+  function drawNote(svg, o, p, op, opt) {
+    const G = svg._g, sel = opt.selected === o.id, ed = opt.editable;
+    if (o.type === 'shape') {
+      const g = S('g', { 'data-id': o.id, opacity: op, style: ed ? 'cursor:grab' : '' }, G.anno);
+      const st = { stroke: o.color, 'stroke-width': .09, 'stroke-dasharray': o.dash ? '.3 .2' : 'none', fill: o.fill && o.kind !== 'arrow' ? o.color : 'none', 'fill-opacity': .2 };
+      if (o.kind === 'rect') S('rect', { x: p.x - o.w / 2, y: p.y - o.h / 2, width: o.w, height: o.h, rx: .18, ...st }, g);
+      else if (o.kind === 'circle') S('ellipse', { cx: p.x, cy: p.y, rx: o.w / 2, ry: o.h / 2, ...st }, g);
+      else {
+        const L = Math.hypot(o.dx, o.dy) || 1, ex = p.x + o.dx - o.dx / L * .2, ey = p.y + o.dy - o.dy / L * .2;
+        S('line', { x1: p.x, y1: p.y, x2: p.x + o.dx, y2: p.y + o.dy, stroke: 'transparent', 'stroke-width': .6 }, g); // 잡기 쉽게
+        S('line', { x1: p.x, y1: p.y, x2: ex, y2: ey, stroke: o.color, 'stroke-width': .14, 'stroke-linecap': 'round', 'stroke-dasharray': o.dash ? '.35 .25' : 'none', 'marker-end': `url(#${arrowMarker(svg, o.color)})` }, g);
+      }
+      if (sel && ed) {
+        const hs = { r: .2, fill: '#fff', stroke: '#0B2A5E', 'stroke-width': .06, style: 'cursor:nwse-resize' };
+        if (o.kind === 'arrow') {
+          S('circle', { ...hs, cx: p.x, cy: p.y, 'data-handle': 'start', style: 'cursor:move' }, g);
+          S('circle', { ...hs, cx: p.x + o.dx, cy: p.y + o.dy, 'data-handle': 'end', style: 'cursor:move' }, g);
+        } else {
+          S('rect', { x: p.x - o.w / 2 - .12, y: p.y - o.h / 2 - .12, width: o.w + .24, height: o.h + .24, rx: .2, fill: 'none', stroke: '#fff', 'stroke-width': .05, 'stroke-dasharray': '.12 .08' }, g);
+          S('circle', { ...hs, cx: p.x + o.w / 2, cy: p.y + o.h / 2, 'data-handle': 'size' }, g);
+        }
+      }
+      return;
+    }
+    // 설명 글상자
+    const sty = TEXT_STYLES[o.style] || TEXT_STYLES.white, k = (TEXT_SIZES[o.size] || TEXT_SIZES.m).k;
+    const lines = String(o.text || '').split('\n').slice(0, 6);
+    const w = Math.max(1, ...lines.map(l => [...l].reduce((a, c) => a + (/[\u0000-\u00ff]/.test(c) ? .58 : 1), 0))) * k + k * 1.1;
+    const lh = k * 1.3, h = lines.length * lh + k * .7;
+    const g = S('g', { 'data-id': o.id, opacity: op, style: ed ? 'cursor:grab' : '' }, G.notes);
+    if (sty.bg) S('rect', { x: p.x - w / 2, y: p.y - h / 2, width: w, height: h, rx: k * .45, fill: sty.bg, stroke: 'rgba(0,0,0,.18)', 'stroke-width': .03 }, g);
+    lines.forEach((l, j) => {
+      const e = S('text', { x: p.x, y: p.y - h / 2 + k * .35 + lh * (j + .5), 'font-size': k, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: sty.fg, 'font-weight': 800, ...(sty.bg ? {} : { stroke: 'rgba(0,0,0,.55)', 'stroke-width': k * .12, 'paint-order': 'stroke' }) }, g);
+      e.textContent = l || ' ';
+    });
+    if (sel && ed) S('rect', { x: p.x - w / 2 - .12, y: p.y - h / 2 - .12, width: w + .24, height: h + .24, rx: k * .5, fill: 'none', stroke: '#fff', 'stroke-width': .05, 'stroke-dasharray': '.12 .08' }, g);
+  }
   const labelSize = t => { const n = [...String(t)].length; return n >= 3 ? .27 : n === 2 ? .33 : .44; };
 
   function renderScene(svg, prog, i, t, opt = {}) {
     drawCourt(svg, prog.court);
     const G = svg._g, s = prog.steps[i], prev = i > 0 ? prog.steps[i - 1] : null;
-    G.trails.innerHTML = ''; G.objs.innerHTML = ''; G.badges.innerHTML = ''; G.slots.innerHTML = '';
+    G.trails.innerHTML = ''; G.objs.innerHTML = ''; G.badges.innerHTML = ''; G.slots.innerHTML = ''; G.anno.innerHTML = ''; G.notes.innerHTML = '';
+    // 설명·도형: 이 단계에서 숨긴 건 안 그림, 이번 단계에 새로 나타나면 서서히
+    for (const o of prog.objects) if (NOTE(o.type)) {
+      if (s.hide[o.id] && !opt.editable) continue;
+      const p = s.pos[o.id]; if (!p) continue;
+      const op = s.hide[o.id] ? .28 : prev && prev.hide[o.id] && t < 1 ? Math.max(0, t) : 1; // 편집기에서는 숨긴 것도 흐리게
+      drawNote(svg, o, p, op, opt);
+    }
     if (opt.editable && prog.queue) {
       prog.queue.slots.forEach((q, k) => {
         S('circle', { cx: q.x, cy: q.y, r: .5, fill: 'none', stroke: 'rgba(255,255,255,.55)', 'stroke-width': .04, 'stroke-dasharray': '.1 .1' }, G.slots);
@@ -441,7 +505,7 @@
     if (opt.trails && prev) {
       for (const o of prog.objects) {
         const a = prev.pos[o.id], b = s.pos[o.id];
-        if (!a || !b || dist(a, b) < 0.15 || o.type === 'cone') continue;
+        if (!a || !b || dist(a, b) < 0.15 || o.type === 'cone' || NOTE(o.type)) continue;
         const k = o.type, col = COLORS[k];
         if (o.type === 'ball') {
           const h = Math.min(ARCS[s.arc[o.id] || 'mid'].h, dist(a, b) * 0.9);
@@ -467,7 +531,7 @@
       }
     }
     const order = { cone: 0, coach: 1, player: 1, ball: 2 };
-    for (const o of [...prog.objects].sort((a, b) => order[a.type] - order[b.type])) {
+    for (const o of [...prog.objects].filter(o => !NOTE(o.type)).sort((a, b) => order[a.type] - order[b.type])) {
       const st = stateAt(prog, i, t, o);
       const g = S('g', { 'data-id': o.id, transform: `translate(${st.x},${st.y})`, style: opt.editable ? 'cursor:grab' : '' }, G.objs);
       const sel = opt.selected === o.id;
@@ -961,7 +1025,7 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
   document.addEventListener('keydown', delegate, true);
 
   window.DRILL = {
-    COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
+    COLORS, TYPE_NAME, NOTE, SHAPES, SHAPE_COLORS, TEXT_STYLES, TEXT_SIZES, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
     esc, clone, dist, normalize, fromScript, aiContext, applyAi, repeatInfo, repeatSteps, relabel, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
     open, pick, renderText, renderProgram, parseProgram, enhance, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
