@@ -1,7 +1,8 @@
 // 슬기로운 배구생활 · 훈련 프로그램 저장 API (sv-drill)
 // sv-api 와 같은 로그인 토큰(강사 계정 또는 관리자 비밀번호)으로 훈련 프로그램을 저장·삭제합니다.
 // 읽기는 공개 DB 함수 drill_list / drill_get 을 씁니다.
-// 요청: POST { action: "save" | "delete", ... }  /  Authorization: Bearer <sv 토큰>
+// 요청: POST { action: "save" | "delete" | "generate", ... }  /  Authorization: Bearer <sv 토큰>
+// generate: 강사가 글로 쓴 훈련 방법 → 단계별 움직임 초안 (Gemini, GEMINI_API_KEY 는 sv-api 와 같은 비밀값)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CORS = {
@@ -69,6 +70,74 @@ async function save(b: any, author: string) {
   return error ? fail("저장하지 못했어요: " + error.message, 500) : json({ ok: true, id: ins.id });
 }
 
+/* 글로 쓴 훈련 설명 → 단계별 움직임 초안 (Gemini). 결과는 편집기에서 검증·보정한 뒤 강사가 고침 */
+const ACTS = "이동, 달리기, 대기, 맨 뒤로, 공 줍기, 리시브 준비, 언더 리시브, 오버 리시브, 언더 패스, 오버 패스, 토스, 공 던져주기, 스파이크, 페인트, 서브, 점프 서브, 수비 준비, 디그, 다이빙 디그, 커버, 블로킹, 2인 블로킹, 블로킹 준비";
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+async function gemini(prompt: string) {
+  const key = Deno.env.get("GEMINI_API_KEY");
+  if (!key) throw new Error("AI 키가 설정되어 있지 않아요.");
+  let last: unknown = null;
+  for (const model of GEMINI_MODELS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, responseMimeType: "application/json" } }),
+      });
+      const d = await r.json();
+      if (!r.ok) { last = new Error(d?.error?.message || r.statusText); continue; }
+      const t = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (t) return t as string;
+      last = new Error("AI 응답이 비어 있어요.");
+    } catch (e) { last = e; }
+  }
+  throw last instanceof Error ? last : new Error("AI 호출 실패");
+}
+async function generate(b: any) {
+  const text = str(b.text, 2500).replace(/<<<|>>>/g, "");
+  if (text.length < 5) return fail("훈련 방법을 조금 더 자세히 써 주세요.");
+  const prompt = `너는 배구 연수 강사가 글로 쓴 훈련 방법을, 코트를 위에서 내려다본 단계별 움직임 애니메이션 데이터(JSON)로 바꾸는 도우미야.
+
+[좌표] 단위 m. 배구 코트는 x 0~18, y 0~9. 네트는 x=9 세로선. 공격선은 x=6, x=12.
+- 연수생은 보통 오른쪽 코트(x 9~18). 강사가 공을 넘겨주면 강사는 왼쪽 네트 앞(x 7~8.5)에, 같은 편에서 주면 x 10~13.
+- 블로킹은 네트 바로 앞(x 9.4~9.8), 스파이크·공격은 공격선 안쪽, 서브는 엔드라인 밖(x 18.5).
+- 쓸 수 있는 범위: x -1~19, y -1.5~10.5. 사람끼리는 1m 이상 떨어지게.
+
+[대상] objects: {"id","type","label"}
+- type "coach": 강사, label "강사"(두 명이면 "강2")
+- type "player": 연수생, label "1","2",… (세터 등 역할이 있으면 "세터"처럼 3글자 이내)
+- type "ball": 공 (훈련에 공이 여러 개면 여러 개), type "cone": 콘·표적
+- 글에 인원이 없으면 연수생 4명.
+
+[단계] steps 배열. 한 단계 = 한 가지 핵심 움직임(공이 한 번 오가거나 사람이 한 번 이동).
+- 첫 단계는 시작 위치: 모든 대상의 pos를 적어.
+- 다음 단계부터는 이번 단계에 위치가 바뀌는 대상만 pos에 적어.
+- 사람 위치는 [x, y]. 공 위치는 [x, y] 또는 공을 가진 사람의 id 문자열(그 사람 손에 있음).
+- 공이 이동하는 단계에는 보내는 사람과 받는 사람의 act를 함께 적고, arc에 공 궤적("high" 높게, "mid" 보통, "line" 강하게 직선)을 적어.
+- act 동작은 반드시 다음 중에서만: ${ACTS}
+- caption: 연수생에게 보일 짧은 한국어 문장 한 개 (예: "강사가 1번에게 공을 던져줍니다.").
+- 4~14단계. 같은 동작이 반복되는 훈련은 두 번째 사람 차례까지만 보여주고, 마지막 caption에 "같은 방법으로 반복"을 넣어.
+
+[줄 서기] 줄 서서 차례로 하는 훈련이면 queue에 {"members":[줄 순서대로 id], "slots":[[x,y], …]}(간격 1m, slots[0]이 줄 맨 앞)를 적고 시작 위치도 slots에 맞춰. 받은 사람이 줄 맨 뒤로 갈 때는 그 단계 bend에 {"id": 1.3}을 넣어 줄 옆으로 돌아가게 하고 act는 "맨 뒤로". 줄 서기가 아니면 queue는 null.
+
+[출력] 아래 모양의 JSON 하나만.
+{"title":"짧은 훈련 이름","category":"리시브|토스|스파이크|서브|블로킹|수비|워밍업|게임|기타 중 하나","description":"훈련 목적 한두 문장","court":"full 또는 half(한쪽 코트만 쓰면)",
+ "objects":[…], "queue":null,
+ "steps":[{"caption":"…","pos":{"c1":[7.5,4.5],"p1":[14,4.5],"b1":"c1"},"act":{},"arc":{},"bend":{}}]}
+
+[강사가 쓴 훈련 방법] (<<< >>> 사이)
+<<<
+${text}
+>>>`;
+  try {
+    const raw = await gemini(prompt);
+    const j = JSON.parse(raw.replace(/^\s*```(?:json)?/, "").replace(/```\s*$/, "").trim());
+    if (!j || !Array.isArray(j.objects) || !Array.isArray(j.steps) || !j.steps.length) return fail("AI가 훈련을 만들지 못했어요. 글을 조금 바꿔서 다시 해 보세요.", 502);
+    return json({ ok: true, script: j });
+  } catch (e) {
+    return fail("AI가 훈련을 만들지 못했어요: " + (e instanceof Error ? e.message : String(e)), 502);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return fail("POST 요청만 받아요.", 405);
@@ -77,6 +146,7 @@ Deno.serve(async (req) => {
     const who = await instructor(req);
     if (!who) return fail("강사 로그인이 필요해요.", 401);
     if (b.action === "save") return await save(b, who.name);
+    if (b.action === "generate") return await generate(b);
     if (b.action === "delete") {
       const { error } = await db.from("vball_drills").delete().eq("id", Number(b.id));
       return error ? fail("삭제하지 못했어요: " + error.message, 500) : json({ ok: true });
