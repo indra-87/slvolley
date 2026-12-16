@@ -996,8 +996,7 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
           setTimeout(() => player && player.st.i === 0 && !player.st.playing && slot.querySelector('[data-a=play]')?.click(), 400);
         } catch (e) { slot.innerHTML = `<div class="dr-msg">${esc(e.message)}</div>`; }
       });
-      // 훈련이 하나뿐이면 바로 펼쳐 보여 줌
-      if (drillCount(g) === 1) o.el.querySelector('[data-load]').click();
+      // 훈련은 접힌 상태로 시작, '▶ 움직임 보기'를 누르면 펼쳐짐
     };
     draw(k);
   }
