@@ -401,6 +401,28 @@
 .dr-pick-it span{font-size:12.5px;color:#6b7280}
 .dr-in{width:100%;border:1px solid #e2e6ef;border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;background:#fff}
 .dr-msg{padding:28px 10px;text-align:center;color:#6b7280}
+.dr-prg{white-space:normal;margin:4px 0 2px}
+.dr-prg-tx{margin:0 0 8px;font-size:14px;line-height:1.6;color:#374151}
+.dr-prg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.dr-pi{display:flex;flex-direction:column;gap:8px;align-items:flex-start;background:#fff;border:1px solid #e3e7ef;border-radius:14px;padding:10px;min-width:0}
+.dr-pi .sq{flex:none;width:58px;min-height:54px;border-radius:10px;background:#0B2A5E;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 2px;text-align:center}
+.dr-pi .sq b{font-size:16px;font-weight:900;line-height:1.1;letter-spacing:-.3px}
+.dr-pi .sq b.n{font-size:24px}
+.dr-pi .sq span{font-size:11px;font-weight:700;opacity:.85;margin-top:2px}
+.dr-pi.brk .sq{background:#7b8190}
+.dr-pi.now{border-color:#F8BE34;box-shadow:0 0 0 2px #F8BE34 inset}
+.dr-pi.now .sq{background:#F8BE34;color:#0B2A5E}
+.dr-pi .tx{flex:1;width:100%;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dr-pi .tx>b{font-size:15px;font-weight:800;color:#111827;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.dr-pi .tx>em{align-self:flex-start;font-style:normal;font-size:11px;font-weight:800;background:#F8BE34;color:#0B2A5E;border-radius:6px;padding:1px 6px;white-space:nowrap;margin-bottom:2px}
+.dr-pi .tx>span{font-size:12.5px;color:#6b7280;line-height:1.45}
+.dr-pi .pvs{margin-top:5px}
+.dr-pi .pvs .dr-pv{margin:0 4px 0 0}
+.dr-prg-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dr-prg-meta span{font-size:13px;background:#F3F5FA;border-radius:8px;padding:4px 9px;color:#374151}
+.dr-prg-meta b{color:#0B2A5E;margin-right:6px}
+.dr-prg-grid+.dr-prg-tx,.dr-prg-meta+.dr-prg-tx{margin-top:10px}
+@media (max-width:520px){.dr-prg-grid{grid-template-columns:1fr}.dr-pi{flex-direction:row;gap:10px}.dr-pi .tx{padding-top:2px}}
 @media (max-width:600px){.dr-ctl .sep{display:none}.dr-box{padding:12px;border-radius:14px}.dr-cap .c{font-size:15px}}
 @media (prefers-reduced-motion:reduce){.dr-pv{transition:none}}`;
   function css() { if (document.getElementById('dr-css')) return; const s = document.createElement('style'); s.id = 'dr-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -551,6 +573,61 @@
     });
   }
 
+  /* ---------- 오늘의 연수 프로그램 글 → 항목 카드 ----------
+     "09:00~09:30 몸풀기", "1. 몸풀기" 같은 줄은 카드(왼쪽 네모에 시간·순서),
+     "- 설명"은 바로 위 카드의 설명, "준비물: …"·"장소: …"는 아래 작은 표시.
+     이런 줄이 하나도 없으면 null (원래처럼 글로 보여 줌) */
+  const BREAK = /^(점심|휴식|쉬는\s*시간|이동|정리)/;
+  const META = /^(준비물|장소|복장|집합|준비|참고|안내|비고)\s*[:：]\s*(.*)$/;
+  function parseProgram(text) {
+    const items = [], intro = [], outro = [], meta = [];
+    for (const raw of String(text || '').split('\n')) {
+      const t = raw.trim(); if (!t) continue;
+      const drills = [...t.matchAll(new RegExp(TOKEN.source, 'g'))].map(m => ({ id: m[1], name: (m[0].match(/^\[\[훈련:\d+\s*([^\]]*)\]\]$/) || [])[1] || '' }));
+      const clean = t.replace(new RegExp(TOKEN.source, 'g'), '').replace(/\s+/g, ' ').trim();
+      let m;
+      if ((m = clean.match(META))) { if (m[2].trim()) meta.push({ k: m[1], v: m[2].trim() }); continue; }
+      const last = items[items.length - 1];
+      if (last && (/^[\s\t]/.test(raw) || /^[-·•*※]/.test(t))) {
+        const sub = clean.replace(/^[-·•*]\s*/, ''); if (sub) last.subs.push(sub); last.drills.push(...drills); continue;
+      }
+      let it = null;
+      if ((m = clean.match(/^(\d{1,2}:\d{2})\s*(?:[~\-–]\s*(\d{1,2}:\d{2}))?\s*(.*)$/))) it = { start: m[1], end: m[2] || '', title: m[3] };
+      else if ((m = clean.match(/^(\d{1,2})\s*[.)]\s*(.*)$/))) it = { no: m[1], title: m[2] };
+      else if ((m = clean.match(/^([①-⑳])\s*(.*)$/))) it = { no: String('①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(m[1]) + 1), title: m[2] };
+      if (it) {
+        it.title = it.title.replace(/^[-:·]\s*/, '').trim() || (drills[0] && drills[0].name) || '';
+        if (!it.title && !drills.length) continue; // 비워 둔 시간표 틀 줄
+        it.subs = []; it.drills = drills; items.push(it); continue;
+      }
+      (items.length ? outro : intro).push({ text: clean, drills });
+    }
+    return items.length ? { items, intro, outro, meta } : null;
+  }
+  const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  function renderProgram(text, opts = {}) {
+    const p = parseProgram(text);
+    if (!p) return null;
+    css();
+    const pv = ds => ds.map(d => `<span class="dr-pv" role="button" tabindex="0" data-drill="${esc(d.id)}">▶ 미리보기</span>`).join('');
+    const line = l => `<p class="dr-prg-tx">${esc(l.text)}${pv(l.drills)}</p>`;
+    // 오늘 프로그램이면 지금 시간에 해당하는 항목 표시
+    const now = new Date(Date.now() + 9 * 36e5), today = now.toISOString().slice(0, 10), nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const card = (it, k) => {
+      const brk = BREAK.test(it.title);
+      const cur = opts.date === today && it.start && it.end && nowMin >= toMin(it.start) && nowMin < toMin(it.end);
+      const sq = it.start ? `<b>${esc(it.start)}</b>${it.end ? `<span>~${esc(it.end)}</span>` : ''}` : `<b class="n">${esc(it.no || k + 1)}</b>`;
+      return `<div class="dr-pi${brk ? ' brk' : ''}${cur ? ' now' : ''}">
+        <div class="sq">${sq}</div>
+        <div class="tx">${cur ? '<em>진행 중</em>' : ''}<b>${esc(it.title)}</b>${it.subs.map(s => `<span>${esc(s)}</span>`).join('')}${it.drills.length ? `<div class="pvs">${pv(it.drills)}</div>` : ''}</div>
+      </div>`;
+    };
+    return `<div class="dr-prg">${p.intro.map(line).join('')}
+      <div class="dr-prg-grid">${p.items.map(card).join('')}</div>
+      ${p.meta.length ? `<div class="dr-prg-meta">${p.meta.map(x => `<span><b>${esc(x.k)}</b>${esc(x.v)}</span>`).join('')}</div>` : ''}
+      ${p.outro.map(line).join('')}</div>`;
+  }
+
   /* ---------- 글 속 [[훈련:번호]] → [미리보기] ---------- */
   const tokenFor = (id, title) => `[[훈련:${id} ${String(title || '').replace(/[\[\]]/g, '').slice(0, 40)}]]`;
   function renderText(text) {
@@ -574,6 +651,6 @@
   window.DRILL = {
     COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
     esc, clone, dist, normalize, fromScript, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
-    open, pick, renderText, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
+    open, pick, renderText, renderProgram, parseProgram, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
 })();

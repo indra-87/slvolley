@@ -355,7 +355,7 @@ tr.hit td{background:#FFF7F4}
         <button class="btn g sm" id="nTpl">⏱ 시간표 틀 넣기</button>
         <button class="btn g sm" id="nDrill">🏐 훈련 연결</button>
       </div>
-      <p class="hint" style="margin-top:6px">훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
+      <p class="hint" style="margin-top:6px"><b>09:00~09:30 몸풀기</b>나 <b>1. 몸풀기</b>처럼 쓰면 연수생 화면에 항목마다 카드로 보여요. 그 아래 <b>- 설명</b> 줄은 카드 설명, <b>준비물:</b>·<b>장소:</b>는 아래에 따로 표시돼요.<br>훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
       <div id="nPrev" class="hidden" style="margin-top:8px;background:#f6f8fc;border:1px dashed var(--line);border-radius:12px;padding:10px 12px">
         <div class="hint" style="margin:0 0 6px;font-weight:700">연수생에게 이렇게 보여요</div>
         <div id="nPrevBody" style="white-space:pre-wrap;font-size:14.5px;line-height:1.75"></div>
@@ -908,7 +908,7 @@ $('n1Save').onclick = async () => { const d = await api('admin_notice', { text: 
 let editN = null, NS = [];
 const kindOf = () => document.querySelector('input[name=nKind]:checked').value;
 function renderNBatches(sel = []) { $('nBatches').innerHTML = D.batches.map(b => `<label><input type="checkbox" value="${esc(b)}" ${sel.includes(b) ? 'checked' : ''}> ${esc(b)}</label>`).join(''); }
-$('nTpl').onclick = () => { if ($('nBody').value && !confirm('지금 내용 아래에 시간표 틀을 붙일까요?')) return; $('nBody').value += ($('nBody').value ? '\n\n' : '') + '09:00~09:30  \n09:30~10:30  \n10:40~12:00  \n12:00~13:00  점심\n13:00~14:30  \n14:40~16:00  \n\n준비물: \n장소: '; };
+$('nTpl').onclick = () => { if ($('nBody').value && !confirm('지금 내용 아래에 시간표 틀을 붙일까요?')) return; $('nBody').value += ($('nBody').value ? '\n\n' : '') + '09:00~09:30  \n09:30~10:30  \n10:40~12:00  \n12:00~13:00  점심\n13:00~14:30  \n14:40~16:00  \n\n준비물: \n장소: '; renderNPrev(); };
 function clearN() { setTimeout(renderNPrev); editN = null; $('nfTitle').textContent = '새 글 쓰기'; $('nSave').textContent = '올리기'; ['nTitle', 'nDate', 'nBody'].forEach(i => $(i).value = ''); $('nPin').checked = false; document.querySelector('input[name=nKind][value=notice]').checked = true; renderNBatches(); }
 $('nClear').onclick = () => { clearN(); say('nMsg', ''); };
 $('nSave').onclick = async () => {
@@ -943,11 +943,16 @@ async function loadNotices() {
 $('nReload').onclick = loadNotices;
 // 오늘의 프로그램에 훈련 연결: 커서가 있는 줄 끝에 [[훈련:번호 제목]] 을 붙임 → 연수생 화면에서 [▶ 미리보기] 버튼
 function renderNPrev() {
-  const v = $('nBody').value, on = !!window.DRILL && DRILL.hasToken(v);
+  // 오늘의 프로그램: 시간표·번호 줄을 연수생 화면과 같은 항목 카드로 미리 보기
+  const v = $('nBody').value;
+  const cards = window.DRILL && kindOf() === 'program' ? DRILL.renderProgram(v, { date: $('nDate').value }) : null;
+  const on = !!cards || (!!window.DRILL && DRILL.hasToken(v));
   $('nPrev').classList.toggle('hidden', !on);
-  $('nPrevBody').innerHTML = on ? DRILL.renderText(v) : '';
+  $('nPrevBody').style.whiteSpace = cards ? 'normal' : 'pre-wrap';
+  $('nPrevBody').innerHTML = cards || (on ? DRILL.renderText(v) : '');
 }
 $('nBody').addEventListener('input', renderNPrev);
+document.querySelectorAll('input[name=nKind]').forEach(r => r.addEventListener('change', renderNPrev));
 $('nDrill').onclick = async () => {
   if (!window.DRILL) return alert('훈련 기능을 불러오지 못했어요. 새로고침해 주세요.');
   const ta = $('nBody'), pos = ta.selectionStart ?? ta.value.length;
