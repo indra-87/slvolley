@@ -72,31 +72,25 @@
 
   /* ---------- AI 초안(script) → 프로그램 ----------
      AI 결과는 그대로 믿지 않고: 모르는 대상·동작은 버리고, 좌표는 코트 범위로, 빠진 위치는 앞 단계에서 이어 받음 */
-  function fromScript(j) {
-    j = j && typeof j === 'object' ? j : {};
-    const r2 = v => Math.round(v * 100) / 100;
-    const num = v => typeof v === 'number' ? v : parseFloat(v);
-    const pt = v => {
-      const a = Array.isArray(v) ? v : (v && typeof v === 'object' ? [v.x, v.y] : null);
-      if (!a || !isFinite(num(a[0])) || !isFinite(num(a[1]))) return null;
-      return { x: r2(Math.max(-1.2, Math.min(19.2, num(a[0])))), y: r2(Math.max(-1.6, Math.min(10.6, num(a[1])))) };
-    };
-    const hand = p => ({ x: r2(p.x + (p.x > 9 ? -.38 : .38)), y: r2(p.y - .38) });
-    const map = {}, objects = [];
-    let pn = 0, cn = 0;
-    for (const o of (Array.isArray(j.objects) ? j.objects : []).slice(0, 30)) {
-      if (!o || !TYPE_NAME[o.type]) continue;
-      const id = 'g' + objects.length;
-      if (o.id != null) map[String(o.id)] = id;
-      let label = '';
-      if (o.type === 'player') { pn++; label = String(o.label || pn).trim().slice(0, 3) || String(pn); }
-      if (o.type === 'coach') { cn++; label = String(o.label || (cn > 1 ? '강' + cn : '강사')).trim().slice(0, 3); }
-      objects.push({ id, type: o.type, label });
-    }
-    if (!objects.length) throw new Error('AI가 코트에 올릴 사람을 찾지 못했어요. 인원과 위치를 조금 더 써 주세요.');
-    const steps = [], holder = {};
-    let cur = {};
-    const raw = (Array.isArray(j.steps) ? j.steps : []).slice(0, 30);
+  const r2 = v => Math.round(v * 100) / 100;
+  const num = v => typeof v === 'number' ? v : parseFloat(v);
+  const pt = v => {
+    const a = Array.isArray(v) ? v : (v && typeof v === 'object' ? [v.x, v.y] : null);
+    if (!a || !isFinite(num(a[0])) || !isFinite(num(a[1]))) return null;
+    return { x: r2(Math.max(-1.2, Math.min(19.2, num(a[0])))), y: r2(Math.max(-1.6, Math.min(10.6, num(a[1])))) };
+  };
+  const handAt = p => ({ x: r2(p.x + (p.x > 9 ? -.38 : .38)), y: r2(p.y - .38) });
+  const isPerson = o => o && (o.type === 'coach' || o.type === 'player');
+  // 공을 들고 있는 사람 (공이 사람 0.8m 안)
+  function holderOf(prog, pos, ballId) {
+    let best = null, bd = .8;
+    for (const o of prog.objects) if (isPerson(o) && pos[o.id] && pos[ballId]) { const d = dist(pos[o.id], pos[ballId]); if (d < bd) { bd = d; best = o.id; } }
+    return best;
+  }
+  // AI가 준 단계들(raw)을 시작 상태(startPos)에서 이어서 만든 단계 배열로
+  function buildSteps(raw, objects, map, startPos, startHolder, first) {
+    const steps = [], holder = { ...(startHolder || {}) };
+    let cur = clone(startPos || {});
     raw.forEach((st, k) => {
       st = st && typeof st === 'object' ? st : {};
       const prev = cur, pos = clone(cur), refs = {}, placed = new Set();
@@ -106,16 +100,17 @@
         if (p) { pos[id] = p; placed.add(id); }
         else if (typeof v === 'string' && map[v]) refs[id] = map[v];
       }
-      if (k === 0) objects.forEach((o, n) => {
+      if (k === 0 && first) objects.forEach((o, n) => {
         if (!pos[o.id] && !refs[o.id]) pos[o.id] = o.type === 'coach' ? { x: 7.4, y: 4.5 } : o.type === 'cone' ? { x: 12, y: 1 + n % 8 } : { x: 13 + (n % 4) * 1.1, y: 2 + Math.floor(n / 4) * 1.5 };
       });
       // 공: 사람 id로 받은 공은 그 사람 손에, 말 없이 남은 공은 들고 있던 사람을 따라감
       for (const o of objects) if (o.type === 'ball') {
-        if (refs[o.id] && pos[refs[o.id]]) { pos[o.id] = hand(pos[refs[o.id]]); holder[o.id] = refs[o.id]; }
+        if (refs[o.id] && pos[refs[o.id]]) { pos[o.id] = handAt(pos[refs[o.id]]); holder[o.id] = refs[o.id]; }
         else if (placed.has(o.id)) holder[o.id] = null;
-        else if (holder[o.id] && prev[holder[o.id]] && pos[holder[o.id]] && dist(prev[holder[o.id]], pos[holder[o.id]]) > .05) pos[o.id] = hand(pos[holder[o.id]]);
+        else if (holder[o.id] && prev[holder[o.id]] && pos[holder[o.id]] && dist(prev[holder[o.id]], pos[holder[o.id]]) > .05) pos[o.id] = handAt(pos[holder[o.id]]);
         if (!pos[o.id]) pos[o.id] = { x: 9.8, y: 4.5 };
       }
+      for (const o of objects) if (!pos[o.id]) pos[o.id] = { x: 12, y: 4.5 };
       const act = {}, arc = {}, bend = {};
       for (const [rid, v] of Object.entries(st.act || {})) { const id = map[rid]; if (id && typeof v === 'string' && v.trim()) act[id] = v.trim().slice(0, 10); }
       for (const [rid, v] of Object.entries(st.arc || {})) { const id = map[rid]; if (id && ARCS[v]) arc[id] = v; }
@@ -123,6 +118,28 @@
       steps.push({ caption: String(st.caption || '').slice(0, 200), dur: 1.4, pos, act, arc, bend });
       cur = pos;
     });
+    return steps;
+  }
+  function newObjects(list, objects, map, prefix) {
+    let pn = objects.filter(o => o.type === 'player').length, cn = objects.filter(o => o.type === 'coach').length;
+    const added = [];
+    for (const o of (Array.isArray(list) ? list : []).slice(0, 30)) {
+      if (!o || !TYPE_NAME[o.type] || (o.id != null && map[String(o.id)])) continue;
+      if (objects.length + added.length >= 40) break;
+      const id = prefix + (objects.length + added.length);
+      if (o.id != null) map[String(o.id)] = id;
+      let label = '';
+      if (o.type === 'player') { pn++; label = String(o.label || pn).trim().slice(0, 3) || String(pn); }
+      if (o.type === 'coach') { cn++; label = String(o.label || (cn > 1 ? '강' + cn : '강사')).trim().slice(0, 3); }
+      added.push({ id, type: o.type, label });
+    }
+    return added;
+  }
+  function fromScript(j) {
+    j = j && typeof j === 'object' ? j : {};
+    const map = {}, objects = newObjects(j.objects, [], map, 'g');
+    if (!objects.length) throw new Error('AI가 코트에 올릴 사람을 찾지 못했어요. 인원과 위치를 조금 더 써 주세요.');
+    const steps = buildSteps((Array.isArray(j.steps) ? j.steps : []).slice(0, 30), objects, map, {}, {}, true);
     if (!steps.length) throw new Error('AI가 단계를 만들지 못했어요. 글을 조금 바꿔서 다시 해 보세요.');
     let queue = null;
     if (j.queue && Array.isArray(j.queue.members) && Array.isArray(j.queue.slots)) {
@@ -135,6 +152,136 @@
       meta: { title: String(j.title || '').slice(0, 100), category: CATS.includes(j.category) ? j.category : '기타', description: String(j.description || '').slice(0, 2000) },
       prog: normalize({ court, objects, queue, steps })
     };
+  }
+
+  /* ---------- AI 부분 수정: 지금 프로그램을 AI에게 보여 줄 요약 ----------
+     mode 'append': k단계 상태에서 이어지는 새 단계 / 'edit': k단계 하나만 고침 (k-1단계 상태 기준) */
+  function aiContext(prog, k, mode) {
+    const base = mode === 'edit' ? Math.max(0, k - 1) : k;
+    const pos = prog.steps[base].pos, state = {};
+    for (const o of prog.objects) {
+      const p = pos[o.id]; if (!p) continue;
+      const h = o.type === 'ball' ? holderOf(prog, pos, o.id) : null;
+      state[o.id] = h || [r2(p.x), r2(p.y)];
+    }
+    const lab = id => { const o = prog.objects.find(x => x.id === id); return o ? (o.label || TYPE_NAME[o.type]) : id; };
+    const cur = prog.steps[k];
+    return {
+      court: prog.court,
+      objects: prog.objects.map(o => ({ id: o.id, type: o.type, label: o.label })),
+      queue: prog.queue ? { members: prog.queue.members, slots: prog.queue.slots.map(s => [s.x, s.y]) } : null,
+      steps: prog.steps.map((s, i) => ({ n: i + 1, caption: s.caption || (i === 0 ? '시작 위치' : '') })),
+      at: k + 1,
+      state,
+      current: mode === 'edit' ? { caption: cur.caption, act: Object.fromEntries(Object.entries(cur.act).map(([id, a]) => [lab(id) + '(' + id + ')', a])) } : undefined,
+    };
+  }
+  // 바뀐 위치를 뒤 단계로 이어 줌: 뒤 단계에서 예전 위치 그대로 있던 대상은 새 위치로 (그 대상이 처음 움직일 때까지)
+  function carryForward(prog, k, oldPos) {
+    const nowPos = prog.steps[k].pos;
+    for (const id of Object.keys(nowPos)) {
+      const a = oldPos[id], b = nowPos[id];
+      if (!a || dist(a, b) < .01) continue;
+      for (let i = k + 1; i < prog.steps.length; i++) {
+        const p = prog.steps[i].pos[id];
+        if (!p || dist(p, a) > .01) break;
+        prog.steps[i].pos[id] = { ...b };
+      }
+    }
+  }
+  // AI 결과를 지금 프로그램에 적용 (prog를 직접 바꿈). 돌려주는 값: 새로 생긴 단계 수
+  function applyAi(prog, k, mode, script) {
+    script = script && typeof script === 'object' ? script : {};
+    const map = {};
+    prog.objects.forEach(o => map[o.id] = o.id);
+    const added = newObjects(script.new_objects, prog.objects, map, 'a' + Date.now().toString(36).slice(-3));
+    const raw = (Array.isArray(script.steps) ? script.steps : []).slice(0, mode === 'edit' ? 1 : 20);
+    if (!raw.length) throw new Error('AI가 단계를 만들지 못했어요. 글을 조금 바꿔서 다시 해 보세요.');
+    const base = mode === 'edit' ? Math.max(0, k - 1) : k;
+    const startPos = clone(prog.steps[base].pos), startHolder = {};
+    for (const o of prog.objects) if (o.type === 'ball') startHolder[o.id] = holderOf(prog, startPos, o.id);
+    // 새 대상은 첫 위치로 모든 단계에 (그 전까지는 제자리에 서 있음)
+    const firstPos = {};
+    for (const st of raw) for (const [rid, v] of Object.entries((st && st.pos) || {})) { const id = map[rid], p = pt(v); if (id && p && added.some(a => a.id === id) && !firstPos[id]) firstPos[id] = p; }
+    for (const a of added) { const p = firstPos[a.id] || { x: 12, y: 1 }; prog.objects.push(a); prog.steps.forEach(s => s.pos[a.id] = { ...p }); startPos[a.id] = { ...p }; }
+    const all = prog.objects;
+    const steps = buildSteps(raw, all, map, startPos, startHolder, false);
+    if (mode === 'edit') {
+      if (k === 0) { // 시작 위치를 고치면 그 위치를 그대로 쓰고 동작·궤적은 비움
+        const oldPos = clone(prog.steps[0].pos);
+        prog.steps[0] = { ...steps[0], act: {}, arc: {}, bend: {}, dur: prog.steps[0].dur };
+        carryForward(prog, 0, oldPos);
+      } else {
+        const oldPos = clone(prog.steps[k].pos);
+        prog.steps[k] = { ...steps[0], dur: prog.steps[k].dur };
+        carryForward(prog, k, oldPos);
+      }
+      return 1;
+    }
+    prog.steps.splice(k + 1, 0, ...steps);
+    // 새 단계로 자리를 옮긴 대상은 뒤에 원래 있던 단계에서도 그 자리에 있도록
+    carryForward(prog, k + steps.length, prog.steps[k].pos);
+    return steps.length;
+  }
+
+  /* ---------- 연수생 끝까지 반복 ----------
+     [a..b] 단계(한 사람 차례)를 사람만 바꿔 times번 이어 붙임.
+     줄(queue)이 있으면 a단계 시작 때 줄 순서대로, 없으면 연수생 번호 순서대로 한 칸씩 다음 사람에게. */
+  function cycleOrder(prog, a) {
+    const pos = prog.steps[Math.max(0, a - 1)].pos;
+    const players = prog.objects.filter(o => o.type === 'player');
+    if (prog.queue && prog.queue.members.length >= 2) {
+      const ms = prog.queue.members.filter(id => pos[id]);
+      const slotOf = id => { let bi = 999, bd = .6; prog.queue.slots.forEach((s, i) => { const d = dist(s, pos[id]); if (d < bd) { bd = d; bi = i; } }); return bi; };
+      const onSlot = ms.filter(id => slotOf(id) < 999).sort((x, y) => slotOf(x) - slotOf(y));
+      const off = ms.filter(id => slotOf(id) === 999);
+      return [...off, ...onSlot];
+    }
+    const n = o => { const v = parseInt(o.label, 10); return isNaN(v) ? 999 : v; };
+    return players.sort((x, y) => n(x) - n(y) || x.label.localeCompare(y.label)).map(o => o.id);
+  }
+  function activeIn(prog, a, b, order) {
+    let best = order[0], bm = -1;
+    for (const id of order) {
+      let m = 0;
+      for (let i = a; i <= b; i++) { const p = prog.steps[i - 1] && prog.steps[i - 1].pos[id], q = prog.steps[i].pos[id]; if (p && q) m += dist(p, q); if (prog.steps[i].act[id]) m += .5; }
+      if (m > bm) { bm = m; best = id; }
+    }
+    return best;
+  }
+  function repeatInfo(prog, a, b) {
+    a = Math.max(1, a);
+    const order = cycleOrder(prog, a);
+    if (order.length < 2) return null;
+    const act = activeIn(prog, a, b, order);
+    // 이 차례가 이미 몇 번째 사람인지: 번호가 있으면 번호, 없으면 순서
+    const labelOf = id => (prog.objects.find(o => o.id === id) || {}).label || '';
+    const byLabel = order.slice().sort((x, y) => (parseInt(labelOf(x), 10) || 999) - (parseInt(labelOf(y), 10) || 999));
+    const done = byLabel.indexOf(act) + 1;
+    return { order, active: act, activeLabel: labelOf(act), left: Math.max(0, order.length - done), total: order.length };
+  }
+  function repeatSteps(prog, a, b, times) {
+    a = Math.max(1, a);
+    const order = cycleOrder(prog, a), n = order.length;
+    if (n < 2 || times < 1) return 0;
+    const labelOf = id => (prog.objects.find(o => o.id === id) || {}).label || '';
+    const tpl = prog.steps.slice(a, b + 1).map(s => clone(s));
+    const out = [];
+    for (let r = 1; r <= times; r++) {
+      const sig = {}; order.forEach((id, i) => sig[id] = order[(i + r) % n]); // 역할 이동: i번째 자리 → i+r번째 사람
+      const lab = {}; order.forEach(id => { if (labelOf(id)) lab[labelOf(id)] = labelOf(sig[id]); });
+      for (const s of tpl) {
+        const ns = { caption: s.caption, dur: s.dur, pos: {}, act: {}, arc: { ...s.arc }, bend: {} };
+        for (const [id, p] of Object.entries(s.pos)) ns.pos[sig[id] || id] = { ...p };
+        for (const [id, v] of Object.entries(s.act)) ns.act[sig[id] || id] = v;
+        for (const [id, v] of Object.entries(s.bend)) ns.bend[sig[id] || id] = v;
+        // 설명 속 "2번" → "3번" (한꺼번에 바꿔서 2→3, 3→4가 겹치지 않게)
+        ns.caption = s.caption.replace(/(\d+|[^\s\d,.()]{1,3})번/g, (m, l) => lab[l] != null ? lab[l] + '번' : m);
+        out.push(ns);
+      }
+    }
+    prog.steps.splice(b + 1, 0, ...out);
+    return out.length;
   }
 
   /* ---------- 예시 프로그램 ---------- */
@@ -771,7 +918,7 @@
 
   window.DRILL = {
     COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
-    esc, clone, dist, normalize, fromScript, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
+    esc, clone, dist, normalize, fromScript, aiContext, applyAi, repeatInfo, repeatSteps, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
     open, pick, renderText, renderProgram, parseProgram, enhance, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
 })();

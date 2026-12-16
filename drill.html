@@ -175,6 +175,7 @@ async function loadDrill(id){
 }
 
 let current = null;
+let stepClip = null; // 복사해 둔 단계 (다른 훈련으로 옮겨도 남음)
 const sessionPw = {};
 let listCache = null, catFilter = '';
 
@@ -343,7 +344,7 @@ async function showEditor(id, fromSample){
         <div id="draftBar"></div>
         <div class="tools">
           <div class="grp">
-            <button class="btn sm accent" id="eGen" title="훈련 방법을 글로 쓰면 단계와 움직임을 자동으로 만들어요">✨ 글로 자동 만들기</button>
+            <button class="btn sm accent" id="eGen" title="글로 써서 처음부터 만들거나, 지금 단계 뒤에 추가하거나, 이 단계만 고쳐요">✨ 글로 만들기</button>
           </div>
           <div class="grp">
             <button class="btn sm" data-add="coach"><i class="dot" style="background:${COLORS.coach}"></i>강사</button>
@@ -373,6 +374,11 @@ async function showEditor(id, fromSample){
             <button class="btn sm" id="eStepR">순서 뒤로 ▶</button>
             <button class="btn sm danger" id="eStepDel">이 단계 삭제</button>
           </div>
+          <div class="steps-ops">
+            <button class="btn sm" id="eCopy" title="단계를 복사해 두었다가 다른 단계 뒤에 그대로 붙여 넣어요">📋 단계 복사</button>
+            <button class="btn sm" id="ePaste" disabled>📥 이 단계 뒤에 붙여넣기</button>
+            <button class="btn sm accent" id="eRepeat" title="한 사람 차례(단계 묶음)를 사람만 바꿔 남은 연수생 끝까지 이어 붙여요">🔁 연수생 끝까지 반복</button>
+          </div>
         </div>
       </div>
       <div>
@@ -388,7 +394,8 @@ async function showEditor(id, fromSample){
         <div class="panel">
           <h4>만드는 방법</h4>
           <ol class="howto">
-            <li>가장 빠른 방법: <b>✨ 글로 자동 만들기</b>에 훈련 방법을 쭉 쓰면 단계와 움직임 초안이 만들어져요. 아래 방법으로 세부를 고치세요.</li>
+            <li>가장 빠른 방법: <b>✨ 글로 만들기</b>에 훈련 방법을 쭉 쓰면 단계와 움직임 초안이 만들어져요. 고친 뒤에 더 붙일 내용은 <b>이 단계 뒤에 추가</b>, 한 단계만 바꿀 때는 <b>이 단계만 고치기</b>를 고르면 나머지는 그대로예요.</li>
+            <li>1번, 2번 차례까지 만들었으면 <b>🔁 연수생 끝까지 반복</b>으로 남은 사람 차례를 한 번에 붙일 수 있어요. 같은 단계를 다시 쓸 때는 <b>📋 단계 복사</b> → <b>📥 붙여넣기</b>.</li>
             <li>위의 <b>강사·연수생·공·콘</b> 버튼으로 코트에 올리고, 끌어서 <b>시작 위치</b>를 잡아요. 연수생이 여럿이면 <b>줄 세우기</b>가 편해요.</li>
             <li><b>＋ 다음 단계 추가</b>를 누르고, 이번 단계에서 움직일 사람이나 공을 <b>새 위치로 끌어다 놓아요</b>. 이동 화살표는 자동으로 그려져요.</li>
             <li>사람을 누르면 오른쪽에서 <b>동작</b>(언더 패스, 스파이크 등)을 고를 수 있어요. 공을 사람 근처에 놓으면 손에 붙어요.</li>
@@ -447,6 +454,8 @@ async function showEditor(id, fromSample){
     $('#eUndo').disabled = !E.hist.length; $('#eRedo').disabled = !E.fut.length;
     $('#eStepL').disabled = E.cur<=1; $('#eStepR').disabled = E.cur===0 || E.cur>=E.prog.steps.length-1;
     $('#eStepDel').disabled = E.prog.steps.length<=1;
+    $('#ePaste').disabled = !stepClip;
+    $('#ePaste').textContent = stepClip ? `📥 ${E.cur+1}단계 뒤에 붙여넣기 (${stepClip.steps.length}개)` : '📥 이 단계 뒤에 붙여넣기';
     $('#eRotate').disabled = !E.prog.queue;
     $('#eRotate').title = E.prog.queue ? '줄 맨 앞(또는 줄을 벗어난) 사람은 맨 뒤로, 나머지는 한 칸씩 앞으로' : '먼저 [줄 세우기]로 줄을 만들어 주세요';
     document.querySelectorAll('#eCourt button').forEach(b=>b.classList.toggle('on', b.dataset.court===E.prog.court));
@@ -725,14 +734,25 @@ async function showEditor(id, fromSample){
       $('#gX').onclick = closeModal; return;
     }
     const hasWork = E.prog.objects.length > 0;
+    const n = E.cur + 1;
+    const MODES = {
+      append: { name:`${n}단계 뒤에 추가`, hint:`지금 만든 단계는 그대로 두고, <b>${n}단계가 끝난 상태에서 이어지는 단계</b>만 AI가 만들어 ${n}단계 뒤에 넣어요.`, ph:'예) 3번이 앞으로 나와 오버 리시브로 받고, 강사에게 돌려보낸 뒤 줄 맨 뒤로 간다.' },
+      edit:   { name:`${n}단계만 고치기`, hint:`다른 단계는 그대로 두고 <b>${n}단계 하나만</b> AI가 고쳐요. 바뀐 위치는 뒤 단계에도 이어져요.`, ph:`예) 이 단계에서 강사는 공을 직선으로 강하게 보내고, 1번은 디그로 받는다.` },
+      new:    { name:'처음부터 새로', hint:'훈련 방법을 처음부터 끝까지 써 주세요. <b style="color:#b45309">지금 코트 내용은 모두 바뀌어요</b> (되돌리기 가능).', ph:'예) 연수생 5명이 오른쪽 코트 엔드라인 쪽에 한 줄로 선다. 강사는 네트 건너편에서 맨 앞 사람에게 공을 높게 던져준다. 맨 앞 사람은 공격선 앞으로 나와 언더 리시브로 강사에게 돌려보내고, 줄 맨 뒤로 돌아간다. 다음 사람이 나와서 같은 방법으로 반복한다.' },
+    };
+    let mode = hasWork ? 'append' : 'new';
     openModal(`
-      <h3>✨ 글로 자동 만들기</h3>
-      <p class="hint">훈련 방법을 평소 설명하듯이 순서대로 써 주세요. 인원, 위치, 공을 누가 누구에게 주는지, 받은 뒤 어디로 가는지를 쓰면 더 정확해요.</p>
-      <div class="field" style="margin-top:10px"><textarea id="gText" rows="9" maxlength="2500" style="min-height:190px;font-size:15px" placeholder="예) 연수생 5명이 오른쪽 코트 엔드라인 쪽에 한 줄로 선다. 강사는 네트 건너편에서 맨 앞 사람에게 공을 높게 던져준다. 맨 앞 사람은 공격선 앞으로 나와 언더 리시브로 강사에게 돌려보내고, 줄 맨 뒤로 돌아간다. 다음 사람이 나와서 같은 방법으로 반복한다."></textarea></div>
-      ${hasWork ? '<p class="hint" style="color:#b45309">지금 코트에 있는 내용은 새로 만든 내용으로 바뀌어요. (되돌리기로 돌아올 수 있어요)</p>' : ''}
+      <h3>✨ 글로 만들기</h3>
+      ${hasWork ? `<div class="seg" id="gMode" style="margin:10px 0 6px">${['append','edit','new'].map(k=>`<button data-m="${k}">${MODES[k].name}</button>`).join('')}</div>` : ''}
+      <p class="hint" id="gHint"></p>
+      <div class="field" style="margin-top:10px"><textarea id="gText" rows="8" maxlength="2500" style="min-height:170px;font-size:15px"></textarea></div>
+      <p class="hint">인원, 위치, 공을 누가 누구에게 주는지, 받은 뒤 어디로 가는지를 쓰면 더 정확해요.</p>
       <div class="err hidden" id="gErr"></div>
       <div class="row"><button class="btn" id="gC">취소</button><button class="btn primary" id="gO">✨ 만들기</button></div>`);
     const ta = $('#gText'); ta.value = genText; setTimeout(()=>ta.focus(), 30);
+    const setMode = m => { mode = m; $('#gHint').innerHTML = MODES[m].hint; ta.placeholder = MODES[m].ph; document.querySelectorAll('#gMode [data-m]').forEach(b=>b.classList.toggle('on', b.dataset.m===m)); };
+    setMode(mode);
+    if ($('#gMode')) $('#gMode').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
     $('#gC').onclick = closeModal;
     $('#gO').onclick = async () => {
       const text = ta.value.trim(); genText = ta.value;
@@ -742,6 +762,19 @@ async function showEditor(id, fromSample){
       let sec = 0; btn.textContent = 'AI가 훈련을 그리는 중…';
       const tick = setInterval(()=>{ sec++; btn.textContent = `AI가 훈련을 그리는 중… ${sec}초`; }, 1000);
       try {
+        if (mode !== 'new'){
+          const d = await appApi('generate', { text, mode, context: DRILL.aiContext(E.prog, E.cur, mode) });
+          if (!d.ok) throw new Error(d.message || '만들지 못했어요.');
+          const work = clone(E.prog);
+          const cnt = DRILL.applyAi(work, E.cur, mode, d.script);
+          snapshot();
+          E.prog = DRILL.normalize(work);
+          if (mode === 'append') E.cur = E.cur + 1;
+          E.sel = null; genText = '';
+          closeModal(); refresh(); changed();
+          toast(mode === 'append' ? `${n}단계 뒤에 ${cnt}단계를 넣었어요. 앞 단계들은 그대로예요.` : `${n}단계를 고쳤어요. 마음에 안 들면 [되돌리기]를 누르세요.`);
+          return;
+        }
         const d = await appApi('generate', { text });
         if (!d.ok) throw new Error(d.message || '만들지 못했어요.');
         const r = DRILL.fromScript(d.script);
@@ -759,7 +792,89 @@ async function showEditor(id, fromSample){
     };
   }
 
+  /* --- 단계 복사 · 붙여넣기 --- */
+  const stepOpts = (sel) => E.prog.steps.map((s,k)=>`<option value="${k}" ${k===sel?'selected':''}>${k+1}단계${s.caption?' · '+esc(s.caption.slice(0,24)):''}</option>`).join('');
+  function openCopy(){
+    openModal(`
+      <h3>📋 단계 복사</h3>
+      <p class="hint">복사할 단계를 고르세요. 여러 단계를 한꺼번에 복사할 수 있어요. 복사한 뒤 원하는 단계를 누르고 <b>📥 이 단계 뒤에 붙여넣기</b>를 누르면 돼요.</p>
+      <div class="field" style="margin-top:12px"><label>어디부터</label><select id="cA">${stepOpts(E.cur)}</select></div>
+      <div class="field"><label>어디까지</label><select id="cB">${stepOpts(E.cur)}</select></div>
+      <div class="row"><button class="btn" id="cC">취소</button><button class="btn primary" id="cO">복사</button></div>`);
+    $('#cC').onclick = closeModal;
+    $('#cO').onclick = () => {
+      let a = +$('#cA').value, b = +$('#cB').value; if (a > b) [a,b] = [b,a];
+      stepClip = { steps: clone(E.prog.steps.slice(a, b+1)), from: a, to: b };
+      closeModal(); drawTools();
+      toast(a===b ? `${a+1}단계를 복사했어요.` : `${a+1}~${b+1}단계(${b-a+1}개)를 복사했어요.`);
+    };
+  }
+  function pasteSteps(){
+    if (!stepClip) return;
+    snapshot();
+    const base = E.prog.steps[E.cur].pos, ids = new Set(E.prog.objects.map(o=>o.id));
+    const add = stepClip.steps.map(s => {
+      const ns = clone(s);
+      ns.pos = {}; for (const id of ids) ns.pos[id] = clone(s.pos[id] || base[id]); // 지금 있는 대상만, 없으면 현재 위치
+      for (const k of ['act','arc','bend']) for (const id of Object.keys(ns[k])) if (!ids.has(id)) delete ns[k][id];
+      return ns;
+    });
+    E.prog.steps.splice(E.cur+1, 0, ...add);
+    E.cur += add.length;
+    refresh(); changed();
+    toast(`${add.length}개 단계를 붙여 넣었어요.`);
+  }
+
+  /* --- 연수생 끝까지 반복 --- */
+  function guessCycle(){
+    // 마지막 한 사람 차례: '맨 뒤로'(또는 휘어서 이동)가 있는 단계로 끝나는 묶음
+    const ends = E.prog.steps.map((s,k)=>k).filter(k => k>0 && (Object.values(E.prog.steps[k].act).includes('맨 뒤로') || Object.keys(E.prog.steps[k].bend).length));
+    if (ends.length) { const b = ends[ends.length-1], a = ends.length>1 ? ends[ends.length-2]+1 : 1; return [a,b]; }
+    return [1, E.prog.steps.length-1];
+  }
+  function openRepeat(){
+    if (E.prog.steps.length < 2 || E.prog.objects.filter(o=>o.type==='player').length < 2){ toast('연수생 2명 이상과 2단계 이상이 있어야 반복할 수 있어요.'); return; }
+    const [ga, gb] = guessCycle();
+    openModal(`
+      <h3>🔁 연수생 끝까지 반복</h3>
+      <p class="hint">한 사람 차례를 이루는 단계 묶음을 고르면, <b>사람만 바꿔서</b> 남은 연수생 차례를 그 뒤에 이어 붙여요. ${E.prog.queue ? '줄 순서대로 다음 사람에게 넘어가요.' : '연수생 번호 순서대로 다음 사람에게 넘어가요.'} 단계 설명의 "2번" 같은 번호도 함께 바뀌어요.</p>
+      <div class="field" style="margin-top:12px"><label>한 차례 시작 단계</label><select id="rA">${stepOpts(ga)}</select></div>
+      <div class="field"><label>한 차례 끝 단계</label><select id="rB">${stepOpts(gb)}</select></div>
+      <div class="field"><label>몇 번 더 반복할까요?</label><input type="number" id="rN" min="1" max="20" value="1"></div>
+      <div class="banner" id="rInfo" style="margin:0;display:block;line-height:1.6"></div>
+      <div class="row"><button class="btn" id="rC">취소</button><button class="btn primary" id="rO">반복해서 이어 붙이기</button></div>`);
+    $('#rA').querySelector('option[value="0"]').disabled = true;
+    const info = () => {
+      let a = +$('#rA').value, b = +$('#rB').value; if (a > b) [a,b] = [b,a];
+      const r = DRILL.repeatInfo(E.prog, Math.max(1,a), b);
+      if (!r){ $('#rInfo').textContent = '반복할 연수생을 찾지 못했어요.'; return null; }
+      return r;
+    };
+    const upd = (setN) => {
+      const r = info(); if (!r) return;
+      if (setN) $('#rN').value = Math.max(1, r.left);
+      const left = r.left;
+      $('#rInfo').innerHTML = `고른 단계는 <b>${esc(r.activeLabel)}번</b> 차례로 보여요. ${left>0 ? `남은 연수생은 <b>${left}명</b>이에요.` : '마지막 연수생 차례예요. 처음 사람부터 다시 돌아요.'} 단계 ${(+$('#rB').value - +$('#rA').value + 1) * (+$('#rN').value||1)}개가 새로 생겨요.`;
+    };
+    $('#rA').onchange = () => upd(true); $('#rB').onchange = () => upd(true); $('#rN').oninput = () => upd(false);
+    upd(true);
+    $('#rC').onclick = closeModal;
+    $('#rO').onclick = () => {
+      let a = +$('#rA').value, b = +$('#rB').value; if (a > b) [a,b] = [b,a]; a = Math.max(1,a);
+      const t = Math.max(1, Math.min(20, parseInt($('#rN').value,10) || 1));
+      snapshot();
+      const added = DRILL.repeatSteps(E.prog, a, b, t);
+      closeModal();
+      if (!added){ toast('반복하지 못했어요.'); return; }
+      E.cur = b + added; refresh(); changed();
+      toast(`${t}명 차례(${added}단계)를 이어 붙였어요. 뒤에 남은 예전 단계가 있으면 확인해 주세요.`);
+    };
+  }
+
   /* --- 이벤트 연결 --- */
+  $('#eCopy').onclick = openCopy;
+  $('#ePaste').onclick = pasteSteps;
+  $('#eRepeat').onclick = openRepeat;
   $('#eGen').onclick = openGen;
   document.querySelectorAll('[data-add]').forEach(b=>b.onclick = () => addObject(b.dataset.add));
   $('#eQueue').onclick = openQueueModal;
