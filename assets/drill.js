@@ -403,26 +403,50 @@
 .dr-msg{padding:28px 10px;text-align:center;color:#6b7280}
 .dr-prg{white-space:normal;margin:4px 0 2px}
 .dr-prg-tx{margin:0 0 8px;font-size:14px;line-height:1.6;color:#374151}
-.dr-prg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
-.dr-pi{display:flex;flex-direction:column;gap:8px;align-items:flex-start;background:#fff;border:1px solid #e3e7ef;border-radius:14px;padding:10px;min-width:0}
-.dr-pi .sq{flex:none;width:58px;min-height:54px;border-radius:10px;background:#0B2A5E;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 2px;text-align:center}
-.dr-pi .sq b{font-size:16px;font-weight:900;line-height:1.1;letter-spacing:-.3px}
-.dr-pi .sq b.n{font-size:24px}
-.dr-pi .sq span{font-size:11px;font-weight:700;opacity:.85;margin-top:2px}
-.dr-pi.brk .sq{background:#7b8190}
-.dr-pi.now{border-color:#F8BE34;box-shadow:0 0 0 2px #F8BE34 inset}
-.dr-pi.now .sq{background:#F8BE34;color:#0B2A5E}
-.dr-pi .tx{flex:1;width:100%;min-width:0;display:flex;flex-direction:column;gap:2px}
-.dr-pi .tx>b{font-size:15px;font-weight:800;color:#111827;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
-.dr-pi .tx>em{align-self:flex-start;font-style:normal;font-size:11px;font-weight:800;background:#F8BE34;color:#0B2A5E;border-radius:6px;padding:1px 6px;white-space:nowrap;margin-bottom:2px}
-.dr-pi .tx>span{font-size:12.5px;color:#6b7280;line-height:1.45}
-.dr-pi .pvs{margin-top:5px}
-.dr-pi .pvs .dr-pv{margin:0 4px 0 0}
-.dr-prg-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dr-prg-rowwrap{position:relative}
+.dr-prg-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(122px,calc((100% - 24px)/4));gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 2px;padding:2px 2px 6px;scrollbar-width:thin}
+.dr-pc{scroll-snap-align:start;display:flex;flex-direction:column;gap:8px;text-align:left;background:#fff;border:1px solid #e3e7ef;border-radius:14px;padding:10px;min-height:150px;cursor:pointer;font:inherit;color:#111827;transition:border-color .15s,box-shadow .15s,transform .15s}
+.dr-pc:hover{border-color:#b9c4da;box-shadow:0 6px 18px rgba(11,42,94,.08);transform:translateY(-1px)}
+.dr-pc:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}
+.dr-pc .c-hd{display:flex;gap:8px;align-items:flex-start}
+.dr-pc .c-sq{flex:none;width:48px;height:48px;border-radius:10px;background:#0B2A5E;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.dr-pc .c-sq b{font-size:21px;font-weight:900}
+.dr-pc .c-sq i{font-style:normal;font-size:10.5px;font-weight:800;opacity:.85;margin-top:3px}
+.dr-pc .c-meta{display:flex;flex-direction:column;gap:2px;min-width:0;padding-top:1px}
+.dr-pc .c-tm{font-size:12.5px;font-weight:800;color:#0B2A5E;line-height:1.3}
+.dr-pc .c-tt{font-size:12.5px;font-weight:700;color:#6b7280;line-height:1.3;overflow-wrap:anywhere}
+.dr-pc .c-meta em{align-self:flex-start;font-style:normal;font-size:10.5px;font-weight:800;background:#F8BE34;color:#0B2A5E;border-radius:5px;padding:1px 5px}
+.dr-pc .c-ls{display:flex;flex-direction:column;gap:3px;flex:1}
+.dr-pc .c-ls span{font-size:14px;font-weight:700;line-height:1.35;padding-left:10px;position:relative;overflow-wrap:anywhere;word-break:keep-all}
+.dr-pc .c-ls span::before{content:'';position:absolute;left:0;top:.55em;width:4px;height:4px;border-radius:50%;background:#F8BE34}
+.dr-pc .c-ls .c-more{font-size:12px;color:#6b7280;font-weight:700}
+.dr-pc .c-ls .c-more::before{display:none}
+.dr-pc .c-ft{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto}
+.dr-pc .c-pvn{font-size:11.5px;font-weight:800;background:#0B2A5E;color:#F8BE34;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.dr-pc .c-go{font-size:12px;font-weight:700;color:#6b7280;margin-left:auto;white-space:nowrap}
+.dr-pc.brk .sq{background:#7b8190}
+.dr-pc.now{border-color:#F8BE34;box-shadow:0 0 0 2px #F8BE34 inset}
+.dr-pc.now .sq{background:#F8BE34;color:#0B2A5E}
+.dr-sc{display:none;position:absolute;top:50%;transform:translateY(-60%);width:34px;height:34px;border-radius:50%;border:1px solid #dfe4ee;background:#fff;color:#0B2A5E;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);z-index:2}
+.dr-sc.prev{left:-10px}.dr-sc.next{right:-10px}
+.dr-prg-rowwrap.ovf .dr-sc{display:block}
+.dr-prg-rowwrap.ovf.at-start .dr-sc.prev,.dr-prg-rowwrap.ovf.at-end .dr-sc.next{display:none}
+.dr-prg-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .dr-prg-meta span{font-size:13px;background:#F3F5FA;border-radius:8px;padding:4px 9px;color:#374151}
 .dr-prg-meta b{color:#0B2A5E;margin-right:6px}
-.dr-prg-grid+.dr-prg-tx,.dr-prg-meta+.dr-prg-tx{margin-top:10px}
-@media (max-width:520px){.dr-prg-grid{grid-template-columns:1fr}.dr-pi{flex-direction:row;gap:10px}.dr-pi .tx{padding-top:2px}}
+.dr-prg-rowwrap+.dr-prg-tx,.dr-prg-meta+.dr-prg-tx{margin-top:10px}
+.dr-gi{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.dr-gi li{background:#fff;border:1px solid #e3e7ef;border-radius:12px;padding:12px}
+.dr-gi .nm{display:flex;gap:9px;align-items:center}
+.dr-gi .nm b{flex:none;width:26px;height:26px;border-radius:8px;background:#0B2A5E;color:#fff;display:grid;place-items:center;font-size:13px}
+.dr-gi .nm span{font-size:16px;font-weight:800}
+.dr-gi p{margin:6px 0 0 35px;font-size:14px;line-height:1.55;color:#4b5563}
+.dr-gi .dl{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 0 35px;background:#F3F5FA;border-radius:10px;padding:8px 10px;font-size:14px;font-weight:700;color:#0B2A5E}
+.dr-inl{margin:8px 0 0}
+.dr-inl:empty{display:none}
+.dr-gnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:13px;color:#6b7280;font-weight:700}
+@media (hover:none){.dr-prg-rowwrap.ovf .dr-sc{display:none}}
+@media (max-width:600px){.dr-prg-row{grid-auto-columns:calc((100% - 16px)/2.25)}.dr-gi p,.dr-gi .dl{margin-left:0}}
 @media (max-width:600px){.dr-ctl .sep{display:none}.dr-box{padding:12px;border-radius:14px}.dr-cap .c{font-size:15px}}
 @media (prefers-reduced-motion:reduce){.dr-pv{transition:none}}`;
   function css() { if (document.getElementById('dr-css')) return; const s = document.createElement('style'); s.id = 'dr-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -518,7 +542,7 @@
     document.body.style.overflow = 'hidden';
     let onClose = null;
     const close = () => { if (onClose) onClose(); ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', key); };
-    const key = e => { if (e.key === 'Escape') close(); };
+    const key = e => { if (e.key === 'Escape' && [...document.querySelectorAll('.dr-ov')].pop() === ov) close(); };
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
     document.addEventListener('keydown', key);
     document.body.appendChild(ov);
@@ -573,59 +597,150 @@
     });
   }
 
-  /* ---------- 오늘의 연수 프로그램 글 → 항목 카드 ----------
-     "09:00~09:30 몸풀기", "1. 몸풀기" 같은 줄은 카드(왼쪽 네모에 시간·순서),
-     "- 설명"은 바로 위 카드의 설명, "준비물: …"·"장소: …"는 아래 작은 표시.
+  /* ---------- 오늘의 연수 프로그램 글 → 교시 카드 ----------
+     글 쓰는 법 (관리자 '교시 틀 넣기'가 이 모양을 넣어 줌)
+       [1교시] 12:00~12:50 기본기        ← 교시 머리줄 (시간·제목은 없어도 됨, "1교시 …"도 됨)
+       - 몸풀기 [[훈련:13 …]]            ← 그 교시의 연수 내용 (여러 개)
+         가벼운 러닝과 스트레칭           ← 들여쓴 줄 = 바로 위 내용의 설명
+       준비물: 실내화 / 장소: 체육관      ← 카드 아래 작은 표시
+     교시 없이 "1. 몸풀기", "09:00~09:30 몸풀기"처럼 쓴 줄은 줄마다 카드 한 칸.
      이런 줄이 하나도 없으면 null (원래처럼 글로 보여 줌) */
   const BREAK = /^(점심|휴식|쉬는\s*시간|이동|정리)/;
   const META = /^(준비물|장소|복장|집합|준비|참고|안내|비고)\s*[:：]\s*(.*)$/;
+  const TIME = '(\\d{1,2}:\\d{2})\\s*(?:[~\\-–]\\s*(\\d{1,2}:\\d{2}))?';
+  const RE_PERIOD = new RegExp('^\\[?\\s*(\\d{1,2})\\s*교시\\s*\\]?\\s*[:：.)]?\\s*(?:\\(?\\s*' + TIME + '\\s*\\)?)?\\s*(.*)$');
+  const RE_TIME = new RegExp('^' + TIME + '\\s*(.*)$');
+  const tokensIn = t => [...t.matchAll(new RegExp(TOKEN.source, 'g'))].map(m => ({ id: m[1], name: (m[0].match(/^\[\[훈련:\d+\s*([^\]]*)\]\]$/) || [])[1] || '' }));
+  const noTokens = t => t.replace(new RegExp(TOKEN.source, 'g'), '').replace(/\s+/g, ' ').trim();
   function parseProgram(text) {
-    const items = [], intro = [], outro = [], meta = [];
+    const groups = [], intro = [], outro = [], meta = [];
+    let g = null; // 지금 채우는 카드
+    const item = (name, drills) => ({ name: name || (drills[0] && drills[0].name) || '', desc: [], drills });
     for (const raw of String(text || '').split('\n')) {
       const t = raw.trim(); if (!t) continue;
-      const drills = [...t.matchAll(new RegExp(TOKEN.source, 'g'))].map(m => ({ id: m[1], name: (m[0].match(/^\[\[훈련:\d+\s*([^\]]*)\]\]$/) || [])[1] || '' }));
-      const clean = t.replace(new RegExp(TOKEN.source, 'g'), '').replace(/\s+/g, ' ').trim();
+      const drills = tokensIn(t), clean = noTokens(t);
       let m;
       if ((m = clean.match(META))) { if (m[2].trim()) meta.push({ k: m[1], v: m[2].trim() }); continue; }
-      const last = items[items.length - 1];
-      if (last && (/^[\s\t]/.test(raw) || /^[-·•*※]/.test(t))) {
-        const sub = clean.replace(/^[-·•*]\s*/, ''); if (sub) last.subs.push(sub); last.drills.push(...drills); continue;
+      const last = g && g.items[g.items.length - 1];
+      const bullet = /^[-·•*▪︎]/.test(t), indent = /^[\s\t]/.test(raw);
+      // 교시 머리줄
+      if ((m = clean.match(RE_PERIOD))) {
+        g = { kind: 'period', label: m[1], start: m[2] || '', end: m[3] || '', title: (m[4] || '').replace(/^[-:·]\s*/, ''), items: [] };
+        if (drills.length) g.items.push(item(g.title, drills));
+        groups.push(g); continue;
       }
-      let it = null;
-      if ((m = clean.match(/^(\d{1,2}:\d{2})\s*(?:[~\-–]\s*(\d{1,2}:\d{2}))?\s*(.*)$/))) it = { start: m[1], end: m[2] || '', title: m[3] };
-      else if ((m = clean.match(/^(\d{1,2})\s*[.)]\s*(.*)$/))) it = { no: m[1], title: m[2] };
-      else if ((m = clean.match(/^([①-⑳])\s*(.*)$/))) it = { no: String('①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(m[1]) + 1), title: m[2] };
-      if (it) {
-        it.title = it.title.replace(/^[-:·]\s*/, '').trim() || (drills[0] && drills[0].name) || '';
-        if (!it.title && !drills.length) continue; // 비워 둔 시간표 틀 줄
-        it.subs = []; it.drills = drills; items.push(it); continue;
+      if (g && g.kind === 'period') {
+        // 교시 안: 글머리표·번호 줄은 연수 내용, 들여쓴 줄은 설명
+        if (indent && !bullet && last) { last.desc.push(clean); last.drills.push(...drills); continue; }
+        if (bullet || /^\d{1,2}\s*[.)]/.test(clean) || indent || !last || drills.length) {
+          const name = clean.replace(/^[-·•*▪︎]\s*/, '').replace(/^\d{1,2}\s*[.)]\s*/, '');
+          if (name || drills.length) g.items.push(item(name, drills));
+          continue;
+        }
+        g.items.push(item(clean, drills)); continue;
       }
-      (items.length ? outro : intro).push({ text: clean, drills });
+      // 교시 없는 글: 번호·시간 줄은 줄마다 카드
+      if ((m = clean.match(RE_TIME)) || (m = clean.match(/^(\d{1,2})\s*[.)]\s*(.*)$/)) || (m = clean.match(/^([①-⑳])\s*(.*)$/))) {
+        let ng;
+        if (/:/.test(m[1])) ng = { kind: 'time', label: '', start: m[1], end: m[2] || '', title: '', items: [item(m[3].replace(/^[-:·]\s*/, ''), drills)] };
+        else { const no = /^\d+$/.test(m[1]) ? m[1] : String('①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.indexOf(m[1]) + 1); ng = { kind: 'num', label: no, start: '', end: '', title: '', items: [item(m[2].replace(/^[-:·]\s*/, ''), drills)] }; }
+        if (!ng.items[0].name && !drills.length) continue; // 비워 둔 시간표 틀 줄
+        g = ng; groups.push(g); continue;
+      }
+      if (g && last && (bullet || indent)) { const d = clean.replace(/^[-·•*]\s*/, ''); if (d) last.desc.push(d); last.drills.push(...drills); continue; }
+      (groups.length ? outro : intro).push({ text: clean, drills });
     }
-    return items.length ? { items, intro, outro, meta } : null;
+    const list = groups.filter(x => x.items.length || x.title);
+    return list.length ? { groups: list, intro, outro, meta } : null;
   }
   const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  const kstNow = () => { const n = new Date(Date.now() + 9 * 36e5); return { day: n.toISOString().slice(0, 10), min: n.getUTCHours() * 60 + n.getUTCMinutes() }; };
+  const isNow = (g, date) => { const n = kstNow(); return date === n.day && g.start && g.end && n.min >= toMin(g.start) && n.min < toMin(g.end); };
+  const isBreak = g => BREAK.test(g.title || (g.items[0] && g.items[0].name) || '');
+  const drillCount = g => g.items.reduce((a, it) => a + it.drills.length, 0);
+  const groupName = g => g.kind === 'period' ? `${g.label}교시` : g.kind === 'num' ? `${g.label}번` : (g.start || '');
+  const programs = {}; let progSeq = 0;
   function renderProgram(text, opts = {}) {
     const p = parseProgram(text);
     if (!p) return null;
     css();
-    const pv = ds => ds.map(d => `<span class="dr-pv" role="button" tabindex="0" data-drill="${esc(d.id)}">▶ 미리보기</span>`).join('');
-    const line = l => `<p class="dr-prg-tx">${esc(l.text)}${pv(l.drills)}</p>`;
-    // 오늘 프로그램이면 지금 시간에 해당하는 항목 표시
-    const now = new Date(Date.now() + 9 * 36e5), today = now.toISOString().slice(0, 10), nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const card = (it, k) => {
-      const brk = BREAK.test(it.title);
-      const cur = opts.date === today && it.start && it.end && nowMin >= toMin(it.start) && nowMin < toMin(it.end);
-      const sq = it.start ? `<b>${esc(it.start)}</b>${it.end ? `<span>~${esc(it.end)}</span>` : ''}` : `<b class="n">${esc(it.no || k + 1)}</b>`;
-      return `<div class="dr-pi${brk ? ' brk' : ''}${cur ? ' now' : ''}">
-        <div class="sq">${sq}</div>
-        <div class="tx">${cur ? '<em>진행 중</em>' : ''}<b>${esc(it.title)}</b>${it.subs.map(s => `<span>${esc(s)}</span>`).join('')}${it.drills.length ? `<div class="pvs">${pv(it.drills)}</div>` : ''}</div>
-      </div>`;
+    const key = 'p' + (progSeq++);
+    programs[key] = { p, date: opts.date || '' };
+    const line = l => `<p class="dr-prg-tx">${esc(l.text)}${l.drills.map(d => `<span class="dr-pv" role="button" tabindex="0" data-drill="${esc(d.id)}">▶ 미리보기</span>`).join('')}</p>`;
+    const card = (g, k) => {
+      const big = g.kind === 'time' ? String(k + 1) : g.label, small = g.kind === 'period' ? '교시' : '';
+      const tm = g.start ? `${esc(g.start)}${g.end ? '<wbr>~' + esc(g.end) : ''}` : '';
+      const names = g.items.map(it => it.name).filter(Boolean);
+      const shown = names.slice(0, 4), more = names.length - shown.length, n = drillCount(g), now = isNow(g, opts.date);
+      return `<button type="button" class="dr-pc${isBreak(g) ? ' brk' : ''}${now ? ' now' : ''}" data-pg="${key}:${k}" aria-label="${esc(groupName(g))} 자세히 보기">
+        <span class="c-hd"><span class="c-sq"><b>${esc(big)}</b>${small ? `<i>${small}</i>` : ''}</span><span class="c-meta">${now ? '<em>진행 중</em>' : ''}${tm ? `<span class="c-tm">${tm}</span>` : ''}${g.kind === 'period' && g.title ? `<span class="c-tt">${esc(g.title)}</span>` : ''}</span></span>
+        ${shown.length ? `<span class="c-ls">${shown.map(x => `<span>${esc(x)}</span>`).join('')}${more > 0 ? `<span class="c-more">+${more}개 더</span>` : ''}</span>` : ''}
+        <span class="c-ft">${n ? `<span class="c-pvn">▶ 미리보기${n > 1 ? ' ' + n : ''}</span>` : ''}<span class="c-go">자세히 ›</span></span>
+      </button>`;
     };
     return `<div class="dr-prg">${p.intro.map(line).join('')}
-      <div class="dr-prg-grid">${p.items.map(card).join('')}</div>
+      <div class="dr-prg-rowwrap"><button type="button" class="dr-sc prev" aria-label="앞 카드">‹</button><div class="dr-prg-row">${p.groups.map(card).join('')}</div><button type="button" class="dr-sc next" aria-label="다음 카드">›</button></div>
       ${p.meta.length ? `<div class="dr-prg-meta">${p.meta.map(x => `<span><b>${esc(x.k)}</b>${esc(x.v)}</span>`).join('')}</div>` : ''}
       ${p.outro.map(line).join('')}</div>`;
+  }
+  // 카드 줄이 넘치면 ‹ › 버튼 표시 (화면에 붙인 뒤 호출. 안 불러도 옆으로 밀어서 볼 수 있음)
+  function enhance(root) {
+    (root || document).querySelectorAll('.dr-prg-rowwrap').forEach(w => {
+      if (w._dr) return; w._dr = 1;
+      const row = w.querySelector('.dr-prg-row');
+      const upd = () => {
+        const ovf = row.scrollWidth > row.clientWidth + 4;
+        w.classList.toggle('ovf', ovf);
+        w.classList.toggle('at-start', row.scrollLeft < 4);
+        w.classList.toggle('at-end', row.scrollLeft + row.clientWidth > row.scrollWidth - 4);
+      };
+      row.addEventListener('scroll', upd, { passive: true });
+      if (window.ResizeObserver) { const ro = new ResizeObserver(upd); ro.observe(row); } else window.addEventListener('resize', upd);
+      w.querySelector('.prev').onclick = e => { e.stopPropagation(); row.scrollBy({ left: -row.clientWidth * .8, behavior: 'smooth' }); };
+      w.querySelector('.next').onclick = e => { e.stopPropagation(); row.scrollBy({ left: row.clientWidth * .8, behavior: 'smooth' }); };
+      upd();
+    });
+  }
+
+  /* ---------- 교시 상세보기 창 (카드를 누르면) ---------- */
+  function openGroup(key, k) {
+    const P = programs[key]; if (!P) return;
+    const gs = P.p.groups;
+    const o = overlay('');
+    let player = null;
+    const stop = () => { if (player) { player.destroy(); player = null; } };
+    o.onClose = stop;
+    const draw = i => {
+      stop();
+      const g = gs[i], tm = g.start ? `${g.start}${g.end ? '~' + g.end : ''}` : '';
+      o.el.innerHTML = `
+        <div class="dr-hd"><div class="t"><span class="cat">${esc(groupName(g))}${tm && g.kind !== 'time' ? ' · ' + esc(tm) : ''}</span><h3>${esc(g.title || (g.kind === 'time' ? tm : groupName(g)))}</h3>${isNow(g, P.date) ? '<div class="m" style="color:#b45309;font-weight:800">지금 진행 중</div>' : ''}</div><button class="dr-x" aria-label="닫기">✕</button></div>
+        <ol class="dr-gi">${g.items.map((it, j) => `<li>
+          <div class="nm"><b>${j + 1}</b><span>${esc(it.name || '(이름 없음)')}</span></div>
+          ${it.desc.map(d => `<p>${esc(d)}</p>`).join('')}
+          ${it.drills.map(d => `<div class="dl"><span>🏐 ${esc(d.name || '훈련 프로그램')}</span><button type="button" class="dr-b sm pri" data-load="${esc(d.id)}">▶ 움직임 보기</button></div><div class="dr-inl" data-slot="${esc(d.id)}"></div>`).join('')}
+        </li>`).join('')}</ol>
+        ${gs.length > 1 ? `<div class="dr-gnav"><button type="button" class="dr-b sm" data-gi="${i - 1}" ${i === 0 ? 'disabled' : ''}>‹ ${i > 0 ? esc(groupName(gs[i - 1])) : ''}</button><span>${i + 1} / ${gs.length}</span><button type="button" class="dr-b sm" data-gi="${i + 1}" ${i === gs.length - 1 ? 'disabled' : ''}>${i < gs.length - 1 ? esc(groupName(gs[i + 1])) : ''} ›</button></div>` : ''}`;
+      o.el.querySelector('.dr-x').onclick = o.close;
+      o.el.querySelectorAll('[data-gi]').forEach(b => b.onclick = () => draw(+b.dataset.gi));
+      o.el.querySelectorAll('[data-load]').forEach(b => b.onclick = async () => {
+        const slot = b.closest('li').querySelector(`[data-slot="${b.dataset.load}"]`);
+        if (slot.dataset.open) { stop(); slot.innerHTML = ''; delete slot.dataset.open; b.textContent = '▶ 움직임 보기'; return; }
+        stop(); o.el.querySelectorAll('[data-slot]').forEach(s => { s.innerHTML = ''; delete s.dataset.open; });
+        o.el.querySelectorAll('[data-load]').forEach(x => x.textContent = '▶ 움직임 보기');
+        slot.dataset.open = 1; b.textContent = '접기'; slot.innerHTML = '<div class="dr-msg">불러오는 중…</div>';
+        try {
+          const d = await get(b.dataset.load);
+          if (!slot.dataset.open) return;
+          slot.innerHTML = `${d.description ? `<p class="dr-desc">${esc(d.description)}</p>` : ''}<div class="pl"></div>`;
+          player = createPlayer(slot.querySelector('.pl'), d.data);
+          setTimeout(() => player && player.st.i === 0 && !player.st.playing && slot.querySelector('[data-a=play]')?.click(), 400);
+        } catch (e) { slot.innerHTML = `<div class="dr-msg">${esc(e.message)}</div>`; }
+      });
+      // 훈련이 하나뿐이면 바로 펼쳐 보여 줌
+      if (drillCount(g) === 1) o.el.querySelector('[data-load]').click();
+    };
+    draw(k);
   }
 
   /* ---------- 글 속 [[훈련:번호]] → [미리보기] ---------- */
@@ -638,6 +753,12 @@
   const hasToken = text => new RegExp(TOKEN.source).test(String(text || ''));
   // [미리보기]는 버튼(카드) 안에 들어 있어도 카드가 열리지 않고 미리보기만 열리게 (캡처 단계에서 처리)
   function delegate(e) {
+    const pg = e.target.closest && e.target.closest('[data-pg]');
+    if (pg && !e.target.closest('[data-drill]')) {
+      if (e.type === 'keydown') return; // 카드는 <button>이라 Enter·Space가 click으로 들어옴
+      e.preventDefault(); e.stopPropagation();
+      const [k, i] = pg.dataset.pg.split(':'); openGroup(k, +i); return;
+    }
     const t = e.target.closest && e.target.closest('[data-drill]');
     if (!t) return;
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
@@ -651,6 +772,6 @@
   window.DRILL = {
     COLORS, TYPE_NAME, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
     esc, clone, dist, normalize, fromScript, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
-    open, pick, renderText, renderProgram, parseProgram, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
+    open, pick, renderText, renderProgram, parseProgram, enhance, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
 })();

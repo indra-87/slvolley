@@ -352,12 +352,12 @@ tr.hit td{background:#FFF7F4}
       </div>
       <label class="lb" style="margin-top:8px">내용<textarea id="nBody" class="field" rows="9" maxlength="5000" placeholder="09:00~09:30  개회식 및 몸풀기&#10;09:30~11:00  선택연습 (리시브 / 수비 / 공격 / 세터)&#10;11:00~12:00  시스템훈련&#10;&#10;준비물: 실내화, 물"></textarea></label>
       <div class="row" style="margin-top:6px;gap:6px">
-        <button class="btn g sm" id="nTpl">⏱ 시간표 틀 넣기</button>
+        <button class="btn g sm" id="nTpl">🗂 교시 틀 넣기</button>
         <button class="btn g sm" id="nDrill">🏐 훈련 연결</button>
       </div>
-      <p class="hint" style="margin-top:6px"><b>09:00~09:30 몸풀기</b>나 <b>1. 몸풀기</b>처럼 쓰면 연수생 화면에 항목마다 카드로 보여요. 그 아래 <b>- 설명</b> 줄은 카드 설명, <b>준비물:</b>·<b>장소:</b>는 아래에 따로 표시돼요.<br>훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
+      <p class="hint" style="margin-top:6px"><b>🗂 교시 틀 넣기</b>를 누르면 1~4교시가 들어가요. 교시마다 <b>- 연수 내용</b> 줄을 여러 개 쓰면 연수생 화면에 교시마다 카드 한 칸으로 보이고, 카드를 누르면 상세보기가 열려요. 내용 아래 들여쓴 줄은 그 내용의 설명이 돼요.<br>훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
       <div id="nPrev" class="hidden" style="margin-top:8px;background:#f6f8fc;border:1px dashed var(--line);border-radius:12px;padding:10px 12px">
-        <div class="hint" style="margin:0 0 6px;font-weight:700">연수생에게 이렇게 보여요</div>
+        <div class="hint" style="margin:0 0 6px;font-weight:700">연수생에게 이렇게 보여요 (카드를 눌러 상세보기도 확인할 수 있어요)</div>
         <div id="nPrevBody" style="white-space:pre-wrap;font-size:14.5px;line-height:1.75"></div>
       </div>
       <div class="lb" style="margin-top:10px">볼 수 있는 기수 <span style="font-weight:400">(아무것도 안 고르면 모든 기수)</span></div>
@@ -908,7 +908,16 @@ $('n1Save').onclick = async () => { const d = await api('admin_notice', { text: 
 let editN = null, NS = [];
 const kindOf = () => document.querySelector('input[name=nKind]:checked').value;
 function renderNBatches(sel = []) { $('nBatches').innerHTML = D.batches.map(b => `<label><input type="checkbox" value="${esc(b)}" ${sel.includes(b) ? 'checked' : ''}> ${esc(b)}</label>`).join(''); }
-$('nTpl').onclick = () => { if ($('nBody').value && !confirm('지금 내용 아래에 시간표 틀을 붙일까요?')) return; $('nBody').value += ($('nBody').value ? '\n\n' : '') + '09:00~09:30  \n09:30~10:30  \n10:40~12:00  \n12:00~13:00  점심\n13:00~14:30  \n14:40~16:00  \n\n준비물: \n장소: '; renderNPrev(); };
+// 교시 틀: 하루 4시간(12:00~16:00) 기준. 교시마다 '- 내용' 줄을 여러 개 쓸 수 있음
+$('nTpl').onclick = () => {
+  if ($('nBody').value && !confirm('지금 내용 아래에 교시 틀을 붙일까요?')) return;
+  const tpl = '[1교시] 12:00~12:50\n- \n\n[2교시] 13:00~13:50\n- \n\n[3교시] 14:00~14:50\n- \n\n[4교시] 15:00~16:00\n- \n\n준비물: \n장소: ';
+  $('nBody').value += ($('nBody').value ? '\n\n' : '') + tpl;
+  if (kindOf() !== 'program') document.querySelector('input[name=nKind][value=program]').checked = true;
+  const ta = $('nBody'), at = ta.value.indexOf('- ', ta.value.length - tpl.length) + 2;
+  ta.focus(); ta.selectionStart = ta.selectionEnd = at;
+  renderNPrev();
+};
 function clearN() { setTimeout(renderNPrev); editN = null; $('nfTitle').textContent = '새 글 쓰기'; $('nSave').textContent = '올리기'; ['nTitle', 'nDate', 'nBody'].forEach(i => $(i).value = ''); $('nPin').checked = false; document.querySelector('input[name=nKind][value=notice]').checked = true; renderNBatches(); }
 $('nClear').onclick = () => { clearN(); say('nMsg', ''); };
 $('nSave').onclick = async () => {
@@ -950,6 +959,7 @@ function renderNPrev() {
   $('nPrev').classList.toggle('hidden', !on);
   $('nPrevBody').style.whiteSpace = cards ? 'normal' : 'pre-wrap';
   $('nPrevBody').innerHTML = cards || (on ? DRILL.renderText(v) : '');
+  if (cards) DRILL.enhance($('nPrevBody'));
 }
 $('nBody').addEventListener('input', renderNPrev);
 document.querySelectorAll('input[name=nKind]').forEach(r => r.addEventListener('change', renderNPrev));

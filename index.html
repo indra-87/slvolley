@@ -1076,7 +1076,7 @@ async function loadHomeNotices() {
   $('hpT').innerHTML = `<i class="fa-solid fa-calendar-day"></i>${pd === t ? '오늘의' : pd === tmr ? '내일의' : '다음'} 연수 프로그램`;
   $('hpDate').textContent = prog.length ? fmtD(pd) : '';
   prog.forEach(n => {
-    // 시간표·번호 줄은 항목 카드로 (assets/drill.js renderProgram), 아니면 원래처럼 글로
+    // 교시·번호·시간 줄은 카드로 (assets/drill.js renderProgram, 카드를 누르면 교시 상세보기), 아니면 원래처럼 글로
     const cards = n.body && window.DRILL ? DRILL.renderProgram(n.body, { date: n.date }) : null;
     const w = document.createElement('div'); w.className = 'it-wrap';
     const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
@@ -1085,6 +1085,7 @@ async function loadHomeNotices() {
     w.append(b);
     if (cards) { const c = document.createElement('div'); c.className = 'cards'; c.innerHTML = cards; w.append(c); }
     pbox.append(w);
+    if (cards) DRILL.enhance(w);
   });
   const list = notices.filter(n => !prog.includes(n)).slice(0, 3);
   const box = $('hnList'); box.innerHTML = '';
@@ -1135,6 +1136,7 @@ function renderNotices() {
     };
     c.querySelector('.h').onclick = open;
     box.append(c);
+    if (window.DRILL) DRILL.enhance(c);
     if (openId === n.id) { open(); setTimeout(() => c.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); }
   });
   openId = null;
