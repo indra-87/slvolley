@@ -663,6 +663,8 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
 .dr-pan .ft .mt i{font-style:normal;color:#94a3b8;margin:0 2px}
 .dr-pan .cl{flex:none;border:0;background:#F1F3F8;border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;font-weight:800;color:#111827;cursor:pointer}
 @media (max-width:600px){.dr-tab .t{font-size:13.5px;letter-spacing:-.3px}}
+.dr-pvb.team{background:#F8BE34;color:#0B2A5E}
+.dr-pvb.team:hover{background:#ffcd4f}
 .dr-pvb.sm{font-size:12px;padding:3px 9px;margin-left:6px}
 .dr-pvb{flex:none;border:0;border-radius:999px;background:#0B2A5E;color:#F8BE34;font:inherit;font-size:13.5px;font-weight:800;padding:7px 13px;cursor:pointer;white-space:nowrap}
 .dr-pvb:hover{background:#123671}
@@ -824,6 +826,13 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
     setTimeout(() => pl.st.i === 0 && !pl.st.playing && o.el.querySelector('[data-a=play]')?.click(), 500);
   }
 
+  /* ---------- 간단한 안내 창 (앱에서 팀 확인 등에 씀) ---------- */
+  function sheet(title, sub, html) {
+    const o = overlay(`<div class="dr-hd"><div class="t"><h3>${esc(title)}</h3>${sub ? `<div class="m">${esc(sub)}</div>` : ''}</div><button class="dr-x" aria-label="닫기">✕</button></div><div class="dr-sb">${html || ''}</div>`);
+    o.el.querySelector('.dr-x').onclick = o.close;
+    return { body: o.el.querySelector('.dr-sb'), close: o.close };
+  }
+
   /* ---------- 훈련 고르기 창 (강사용) ---------- */
   function pick() {
     return new Promise(async res => {
@@ -861,6 +870,7 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
      교시 없이 "1. 몸풀기", "09:00~09:30 몸풀기"처럼 쓴 줄은 줄마다 카드 한 칸.
      이런 줄이 하나도 없으면 null (원래처럼 글로 보여 줌) */
   const BREAK = /^(점심|휴식|쉬는\s*시간|이동|정리)/;
+  const GAME = /(시스템|게임|경기|매치|스크림|\d\s*[:대]\s*\d)/;
   const META = /^(준비물|장소|복장|집합|준비|참고|안내|비고)\s*[:：]\s*(.*)$/;
   const TIME = '(\\d{1,2}:\\d{2})\\s*(?:[~\\-–]\\s*(\\d{1,2}:\\d{2}))?';
   const RE_PERIOD = new RegExp('^\\[?\\s*(\\d{1,2})\\s*교시\\s*\\]?\\s*[:：.)]?\\s*(?:\\(?\\s*' + TIME + '\\s*\\)?)?\\s*(.*)$');
@@ -870,10 +880,11 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
   function parseProgram(text) {
     const groups = [], intro = [], outro = [], meta = [];
     let g = null; // 지금 채우는 카드
-    const item = (name, drills) => ({ name: name || (drills[0] && drills[0].name) || '', desc: [], drills });
+    const item = (name, drills, team) => ({ name: name || (drills[0] && drills[0].name) || '', desc: [], drills, team: !!team });
     for (const raw of String(text || '').split('\n')) {
       const t = raw.trim(); if (!t) continue;
-      const drills = tokensIn(t), clean = noTokens(t);
+      const team = /\[\[팀\]\]/.test(t);
+      const drills = tokensIn(t), clean = noTokens(t.replace(/\[\[팀\]\]/g, ''));
       let m;
       if ((m = clean.match(META))) { if (m[2].trim()) meta.push({ k: m[1], v: m[2].trim() }); continue; }
       const last = g && g.items[g.items.length - 1];
@@ -881,18 +892,18 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
       // 교시 머리줄
       if ((m = clean.match(RE_PERIOD))) {
         g = { kind: 'period', label: m[1], start: m[2] || '', end: m[3] || '', title: (m[4] || '').replace(/^[-:·]\s*/, ''), items: [] };
-        if (drills.length) g.items.push(item(g.title, drills));
+        if (drills.length || team) g.items.push(item(g.title, drills, team));
         groups.push(g); continue;
       }
       if (g && g.kind === 'period') {
         // 교시 안: 글머리표·번호 줄은 연수 내용, 들여쓴 줄은 설명
-        if (indent && !bullet && last) { last.desc.push(clean); last.drills.push(...drills); continue; }
+        if (indent && !bullet && last) { last.desc.push(clean); last.drills.push(...drills); if (team) last.team = true; continue; }
         if (bullet || /^\d{1,2}\s*[.)]/.test(clean) || indent || !last || drills.length) {
           const name = clean.replace(/^[-·•*▪︎]\s*/, '').replace(/^\d{1,2}\s*[.)]\s*/, '');
-          if (name || drills.length) g.items.push(item(name, drills));
+          if (name || drills.length) g.items.push(item(name, drills, team));
           continue;
         }
-        g.items.push(item(clean, drills)); continue;
+        g.items.push(item(clean, drills, team)); continue;
       }
       // 교시 없는 글: 번호·시간 줄은 줄마다 카드
       if ((m = clean.match(RE_TIME)) || (m = clean.match(/^(\d{1,2})\s*[.)]\s*(.*)$/)) || (m = clean.match(/^([①-⑳])\s*(.*)$/))) {
@@ -937,8 +948,14 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
     const tm = g.start ? `${g.start}${g.end ? '~' + g.end : ''}` : '';
     const line = l => `<p class="dr-prg-tx">${esc(l.text)}${l.drills.map(d => `<button type="button" class="dr-pvb sm" data-drill="${esc(d.id)}">▶ 미리보기</button>`).join('')}</p>`;
     const items = g.items.length ? g.items : [{ name: segTitle(g), desc: [], drills: [] }];
+    // 시스템 연습·연습 게임: 미리보기 대신 '팀 확인' (내용 이름에 시스템·게임·경기·6:6 등, 또는 [[팀]] 표시)
+    const isGame = it => it.team || GAME.test(it.name || '');
+    let teamAt = items.map(isGame);
+    if (!teamAt.some(Boolean) && GAME.test(g.title || '')) teamAt[0] = true;
+    const btn = (it, j) => teamAt[j] ? `<button type="button" class="dr-pvb team" data-team="${esc(P.date || '')}">👥 팀 확인</button>`
+      : it.drills.map(d => `<button type="button" class="dr-pvb" data-drill="${esc(d.id)}">▶ 미리보기</button>`).join('');
     return `${tm ? `<div class="tm">${esc(tm)}</div>` : ''}
-      ${items.map(it => `<div class="row"><div class="tx"><b>${esc(it.name || '(이름 없음)')}</b>${it.desc.length ? `<span>${esc(it.desc.join(' · '))}</span>` : ''}</div>${it.drills.map(d => `<button type="button" class="dr-pvb" data-drill="${esc(d.id)}">▶ 미리보기</button>`).join('')}</div>`).join('')}
+      ${items.map((it, j) => `<div class="row"><div class="tx"><b>${esc(it.name || '(이름 없음)')}</b>${it.desc.length ? `<span>${esc(it.desc.join(' · '))}</span>` : ''}</div>${btn(it, j)}</div>`).join('')}
       ${P.p.intro.map(line).join('')}${P.p.outro.map(line).join('')}
       <div class="ft"><span class="mt">${P.p.meta.map((x, j) => `${j ? '<i>·</i>' : ''}<b>${esc(x.k)}</b> ${esc(x.v)}`).join(' ')}</span><button type="button" class="cl" data-pgclose="${key}">접기 ▴</button></div>`;
   }
@@ -1006,6 +1023,14 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
   const hasToken = text => new RegExp(TOKEN.source).test(String(text || ''));
   // [미리보기]는 버튼(카드) 안에 들어 있어도 카드가 열리지 않고 미리보기만 열리게 (캡처 단계에서 처리)
   function delegate(e) {
+    const tm = e.target.closest && e.target.closest('[data-team]');
+    if (tm) {
+      if (e.type === 'keydown') return;
+      e.preventDefault(); e.stopPropagation();
+      if (typeof DRILL.onTeam === 'function') DRILL.onTeam(tm.dataset.team);
+      else sheet('👥 팀 확인', '', '<div class="dr-msg">연수생 화면에서는 이 날 배정된 팀이 보여요.<br>팀 배정은 관리자 [일정·투표·배정]에서 만들고 배포해요.</div>');
+      return;
+    }
     const sg = e.target.closest && e.target.closest('[data-pgsel],[data-pgpv],[data-pgclose]');
     if (sg) {
       if (e.type === 'keydown') return;
@@ -1036,6 +1061,6 @@ html.dr-fs-lock,html.dr-fs-lock body{overflow:hidden}
   window.DRILL = {
     COLORS, TYPE_NAME, NOTE, SHAPES, SHAPE_COLORS, TEXT_STYLES, TEXT_SIZES, ACTIONS, ACTION_GROUPS, POSE, ARCS, BENDS, VIEWS, CATS, DURS, SAMPLE,
     esc, clone, dist, normalize, fromScript, aiContext, applyAi, repeatInfo, repeatSteps, relabel, rpc, get, list, makeSvg, renderScene, legendHtml, createPlayer, css,
-    open, pick, renderText, renderProgram, parseProgram, enhance, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
+    open, pick, sheet, renderText, renderProgram, parseProgram, enhance, stripTokens, hasToken, tokenFor, clearCache: id => { if (id) delete cache[id]; else for (const k in cache) delete cache[k]; }
   };
 })();

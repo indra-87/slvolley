@@ -1760,6 +1760,24 @@ function drawHomeSurvey() {
     drawHomeSurvey(); drawHomePref(); renderTiles(); toast('제출했어요. 감사합니다!');
   };
 }
+// 오늘의 프로그램 '👥 팀 확인' (assets/drill.js): 그 날짜에 배포된 팀 배정을 창으로 보여 줌
+async function openTeams(date) {
+  const sh = DRILL.sheet('👥 팀 확인', date ? fmtD(date) : '', '<div class="dr-msg">불러오는 중…</div>');
+  const d = await fetchDaily(true);
+  if (!d) { sh.body.innerHTML = '<div class="dr-msg">지금은 팀 배정을 볼 수 없어요.</div>'; return; }
+  const days = d.days.filter(x => x.date === date);
+  const day = days.find(x => d.lineups.some(l => l.day_id === x.id)) || days[0];
+  const lu = day && d.lineups.find(l => l.day_id === day.id);
+  if (!lu) { sh.body.innerHTML = '<div class="dr-msg">아직 이 날의 팀이 배정되지 않았어요.<br>강사님이 팀을 배정하면 여기에서 볼 수 있어요.</div>'; return; }
+  const draw = () => {
+    sh.body.innerHTML = '';
+    const v = lineupView(day, lu); v.style.marginTop = '0';
+    v.querySelectorAll('.chips .chipb').forEach((b, i) => b.onclick = () => { planTab[day.id] = i; draw(); });
+    sh.body.append(v);
+  };
+  draw();
+}
+if (window.DRILL) DRILL.onTeam = openTeams;
 function lineupView(d, lu) {
   const w = document.createElement('div'); w.style.marginTop = d.part_vote ? '16px' : '0';
   const data = lu.data || {}, plans = data.plans || [], teams = data.teams || [];
