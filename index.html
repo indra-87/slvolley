@@ -110,6 +110,9 @@ header .me .av{width:28px;height:28px;border-radius:50%;background:var(--yellow)
 .ncard-home.prog .hd b i{color:var(--navy)}
 .ncard-home.prog .hd span{background:var(--navy);color:var(--yellow);font-size:13px;font-weight:700;border-radius:999px;padding:3px 11px;white-space:nowrap}
 .ncard-home.prog .it p{-webkit-line-clamp:unset;display:block}
+#hpDate{position:relative}
+#hpDate select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.ncard-home.prog .it-wrap .cards:first-child{padding-top:12px}
 .ncard-home.prog .pdates{display:flex;gap:6px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}
 #hpDate:empty{display:none}
 .ncard-home.prog .pdates::-webkit-scrollbar{display:none}
@@ -1101,22 +1104,22 @@ function renderHomeProg() {
   const tmr = new Date(new Date(t + 'T00:00:00Z').getTime() + 864e5).toISOString().slice(0, 10);
   $('hProg').classList.remove('hidden');
   $('hpT').innerHTML = `<i class="fa-solid fa-calendar-day"></i>${!pd || pd === t ? '오늘의' : pd === tmr ? '내일의' : pd > t ? '다음' : '지난'} 연수 프로그램`;
-  $('hpDate').textContent = pd ? fmtD(pd) : '';
-  const pbox = $('hpList'); pbox.innerHTML = '';
-  if (dates.length > 1) {
-    const ch = document.createElement('div'); ch.className = 'pdates';
-    ch.innerHTML = dates.map(d => `<button type="button" class="${d === pd ? 'on' : ''}" data-d="${d}">${esc(fmtD(d).replace(/^(\d+)월 (\d+)일/, '$1/$2'))}${d === t ? ' · 오늘' : ''}</button>`).join('');
-    ch.onclick = e => { const b = e.target.closest('[data-d]'); if (b) { progPick = b.dataset.d; renderHomeProg(); } };
-    pbox.append(ch);
-    setTimeout(() => ch.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
+  // 날짜: 프로그램 날짜가 여럿이면 날짜 표시를 눌러 다른 날 고르기 (공간 차지 없이)
+  const hd = $('hpDate');
+  hd.textContent = pd ? fmtD(pd) : '';
+  if (pd && dates.length > 1) {
+    hd.insertAdjacentHTML('beforeend', ` ▾<select aria-label="다른 연수일 프로그램 보기">${dates.map(d => `<option value="${d}" ${d === pd ? 'selected' : ''}>${esc(fmtD(d))}${d === t ? ' · 오늘' : ''}</option>`).join('')}</select>`);
+    hd.querySelector('select').onchange = e => { progPick = e.target.value; renderHomeProg(); };
   }
+  const pbox = $('hpList'); pbox.innerHTML = '';
   const prog = progs.filter(n => n.date === pd);
   if (!prog.length) { pbox.insertAdjacentHTML('beforeend', '<div class="none">아직 올라온 연수 프로그램이 없어요.</div>'); return; }
   prog.forEach(n => {
     // 교시·번호·시간 줄은 타임라인으로 (assets/drill.js renderProgram), 아니면 글로
     const cards = n.body && window.DRILL ? DRILL.renderProgram(n.body, { date: n.date }) : null;
     const w = document.createElement('div'); w.className = 'it-wrap';
-    w.innerHTML = `<div class="it pt"><span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body && !cards ? `<p>${richBody(n.body)}</p>` : ''}</div>`;
+    // 교시 카드가 있으면 제목 줄 없이 (같은 날 글이 여러 개일 때만 제목 표시)
+    w.innerHTML = cards && prog.length === 1 ? '' : `<div class="it pt"><span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body && !cards ? `<p>${richBody(n.body)}</p>` : ''}</div>`;
     if (cards) { const c = document.createElement('div'); c.className = 'cards'; c.innerHTML = cards; w.append(c); }
     // 처음 손대면 읽음 처리 (pointerdown: 미리보기 버튼이 클릭을 가로채도 기록되게)
     w.addEventListener('pointerdown', () => { if (!n.read) { n.read = true; w.querySelector('.badge')?.remove(); api('notice_read', { id: n.id }); renderTiles(); } });
