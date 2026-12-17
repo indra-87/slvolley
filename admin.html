@@ -202,6 +202,7 @@ tr.hit td{background:#FFF7F4}
     <button data-t="survey">📋 사전 설문 결과</button>
     <button data-t="videos">🎬 영상 자료실</button>
     <button data-t="logs">👀 열람 기록</button>
+    <button data-t="program">📅 오늘의 프로그램</button>
     <button data-t="notice">📢 공지사항</button>
     <button data-t="drills">🏐 훈련 만들기</button>
     <button data-t="diary">📓 배구일기</button>
@@ -341,36 +342,37 @@ tr.hit td{background:#FFF7F4}
   <section class="wrap hidden" data-s="notice">
     <div class="card">
       <h3 id="nfTitle">새 글 쓰기</h3>
-      <p class="hint">연수생 앱의 [공지사항]에 보여요. <b>오늘의 프로그램</b>으로 쓰고 날짜를 넣으면, 그날 연수생 홈 화면 맨 위에 크게 떠요.</p>
-      <div class="row" style="margin-bottom:8px">
+      <p class="hint nm-notice">연수생 앱의 [공지사항]에 보여요. 연수 프로그램은 <b>📅 오늘의 프로그램</b> 탭에서 써 주세요.</p>
+      <p class="hint nm-program hidden">연수생 홈 화면 맨 위 <b>오늘의 연수 프로그램</b> 칸에 보여요. 날짜를 꼭 넣어 주세요. 그날이 되면 그 날짜의 프로그램이 보이고, 오후 5시부터는 다음 연수일 프로그램이 미리 보여요.</p>
+      <div class="row hidden" style="margin-bottom:8px">
         <label><input type="radio" name="nKind" value="notice" checked> 📢 공지</label>
         <label><input type="radio" name="nKind" value="program"> 📅 오늘의 연수 프로그램</label>
       </div>
       <div class="grid">
         <label class="lb" style="grid-column:span 2">제목<input id="nTitle" class="field" maxlength="100" placeholder="예) 1일차 프로그램 안내"></label>
-        <label class="lb">날짜 <span style="font-weight:400">(프로그램은 필수)</span><input id="nDate" type="date" class="field"></label>
+        <label class="lb nm-program hidden">연수 날짜 <span style="font-weight:400">(필수)</span><input id="nDate" type="date" class="field"></label>
       </div>
       <label class="lb" style="margin-top:8px">내용<textarea id="nBody" class="field" rows="9" maxlength="5000" placeholder="09:00~09:30  개회식 및 몸풀기&#10;09:30~11:00  선택연습 (리시브 / 수비 / 공격 / 세터)&#10;11:00~12:00  시스템훈련&#10;&#10;준비물: 실내화, 물"></textarea></label>
-      <div class="row" style="margin-top:6px;gap:6px">
+      <div class="row nm-program hidden" style="margin-top:6px;gap:6px">
         <button class="btn g sm" id="nTpl">🗂 교시 틀 넣기</button>
         <button class="btn g sm" id="nDrill">🏐 훈련 연결</button>
       </div>
-      <p class="hint" style="margin-top:6px"><b>🗂 교시 틀 넣기</b>를 누르면 1~4교시가 들어가요. 교시마다 <b>- 연수 내용</b> 줄을 여러 개 쓰면 연수생 화면에 교시마다 카드 한 칸으로 보이고, 카드를 누르면 상세보기가 열려요. 내용 아래 들여쓴 줄은 그 내용의 설명이 돼요.<br>훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
+      <p class="hint nm-program hidden" style="margin-top:6px"><b>🗂 교시 틀 넣기</b>를 누르면 1~4교시가 들어가요. 교시마다 <b>- 연수 내용</b> 줄을 여러 개 쓰면 연수생 화면에 교시마다 카드 한 칸으로 보이고, 카드를 누르면 상세보기가 열려요. 내용 아래 들여쓴 줄은 그 내용의 설명이 돼요.<br>훈련을 연결할 줄에 커서를 두고 <b>🏐 훈련 연결</b>을 누르면, 그 줄 끝에 연수생용 <b>[▶ 미리보기]</b> 버튼이 붙어요. 훈련은 <b>🏐 훈련 만들기</b> 탭에서 만들어요.</p>
       <div id="nPrev" class="hidden" style="margin-top:8px;background:#f6f8fc;border:1px dashed var(--line);border-radius:12px;padding:10px 12px">
         <div class="hint" style="margin:0 0 6px;font-weight:700">연수생에게 이렇게 보여요 (카드를 눌러 상세보기도 확인할 수 있어요)</div>
         <div id="nPrevBody" style="white-space:pre-wrap;font-size:14.5px;line-height:1.75"></div>
       </div>
       <div class="lb" style="margin-top:10px">볼 수 있는 기수 <span style="font-weight:400">(아무것도 안 고르면 모든 기수)</span></div>
       <div class="batchchk" id="nBatches"></div>
-      <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:700"><input type="checkbox" id="nPin"> 📌 맨 위에 고정</label>
+      <label class="nm-notice" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:700"><input type="checkbox" id="nPin"> 📌 맨 위에 고정</label>
       <div class="row" style="margin-top:12px"><button class="btn p" id="nSave">올리기</button><button class="btn g" id="nClear">새로 쓰기</button></div>
       <div id="nMsg" class="msg"></div>
     </div>
     <div class="card">
-      <div class="row" style="justify-content:space-between"><h3 style="margin:0">올린 글</h3><button class="btn g sm" id="nReload"><i class="fa-solid fa-rotate"></i> 새로고침</button></div>
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0" id="nListT">올린 공지</h3><button class="btn g sm" id="nReload"><i class="fa-solid fa-rotate"></i> 새로고침</button></div>
       <div class="scroll" style="margin-top:10px"><table class="cards"><thead><tr><th>종류</th><th>날짜</th><th>제목</th><th>기수</th><th>읽음</th><th></th></tr></thead><tbody id="nT"></tbody></table></div>
     </div>
-    <div class="card">
+    <div class="card nm-notice">
       <h3>홈 화면 한 줄 공지 <span class="hint" style="font-weight:400">(선택 · 급한 알림용)</span></h3>
       <textarea id="nText" class="field" rows="2" maxlength="300" placeholder="비우면 숨겨져요."></textarea>
       <button class="btn g" id="n1Save" style="margin-top:8px">저장</button>
@@ -544,12 +546,13 @@ async function load() {
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
 function showTab(t) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  document.querySelectorAll('section[data-s]').forEach(s => s.classList.toggle('hidden', s.dataset.s !== t));
+  const sec = t === 'program' ? 'notice' : t; // 오늘의 프로그램 탭은 공지 글쓰기 칸을 프로그램 모드로 씀
+  document.querySelectorAll('section[data-s]').forEach(s => s.classList.toggle('hidden', s.dataset.s !== sec));
   sessionStorage.setItem('sv_admin_tab', t);
   if (t === 'survey') loadSurvey();
   if (t === 'videos') loadVideos();
   if (t === 'logs') loadLogs();
-  if (t === 'notice') loadNotices();
+  if (t === 'notice' || t === 'program') setNMode(t === 'program' ? 'program' : 'notice');
   if (t === 'drills' && !$('drFrame').src) $('drFrame').src = 'drill.html?embed';
   if (t === 'diary') loadDiaryA();
   if (t === 'reviews') loadReviews();
@@ -918,7 +921,13 @@ $('nTpl').onclick = () => {
   ta.focus(); ta.selectionStart = ta.selectionEnd = at;
   renderNPrev();
 };
-function clearN() { setTimeout(renderNPrev); editN = null; $('nfTitle').textContent = '새 글 쓰기'; $('nSave').textContent = '올리기'; ['nTitle', 'nDate', 'nBody'].forEach(i => $(i).value = ''); $('nPin').checked = false; document.querySelector('input[name=nKind][value=notice]').checked = true; renderNBatches(); }
+function clearN() {
+  setTimeout(renderNPrev); editN = null;
+  $('nfTitle').textContent = NMODE === 'program' ? '새 연수 프로그램 쓰기' : '새 공지 쓰기'; $('nSave').textContent = '올리기';
+  ['nTitle', 'nDate', 'nBody'].forEach(i => $(i).value = ''); $('nPin').checked = false;
+  if (NMODE === 'program') $('nDate').value = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+  document.querySelector(`input[name=nKind][value=${NMODE}]`).checked = true; renderNBatches();
+}
 $('nClear').onclick = () => { clearN(); say('nMsg', ''); };
 $('nSave').onclick = async () => {
   const kind = kindOf();
@@ -929,8 +938,10 @@ $('nSave').onclick = async () => {
 };
 async function loadNotices() {
   const d = await api('admin_notices'); if (!d.ok) return; NS = d.notices;
-  const tb = $('nT'); tb.innerHTML = NS.length ? '' : '<tr><td colspan="6" class="hint">아직 올린 글이 없어요.</td></tr>';
-  NS.forEach(n => {
+  const mine = NS.filter(n => n.kind === NMODE)
+    .sort((a, b) => NMODE === 'program' ? String(b.date || '').localeCompare(String(a.date || '')) : 0); // 프로그램은 날짜 최근 순
+  const tb = $('nT'); tb.innerHTML = mine.length ? '' : `<tr><td colspan="6" class="hint">아직 올린 ${NMODE === 'program' ? '프로그램이' : '공지가'} 없어요.</td></tr>`;
+  mine.forEach(n => {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td data-l="종류" class="nw">${n.kind === 'program' ? '<span class="chip">📅 프로그램</span>' : '<span class="chip i">📢 공지</span>'}</td>
       <td data-l="날짜" class="nw">${esc(n.date || new Date(n.created_at).toLocaleDateString('ko-KR'))}</td>
@@ -950,6 +961,18 @@ async function loadNotices() {
   });
 }
 $('nReload').onclick = loadNotices;
+// 📢 공지사항 / 📅 오늘의 프로그램 탭: 같은 글쓰기 칸을 쓰고 글 종류만 고정
+var NMODE = 'notice'; // var: 위쪽 함수들(clearN 등)에서도 안전하게 쓰도록
+function setNMode(m) {
+  const changed = NMODE !== m;
+  NMODE = m;
+  document.querySelectorAll('.nm-notice').forEach(e => e.classList.toggle('hidden', m !== 'notice'));
+  document.querySelectorAll('.nm-program').forEach(e => e.classList.toggle('hidden', m !== 'program'));
+  $('nListT').textContent = m === 'program' ? '올린 연수 프로그램' : '올린 공지';
+  $('nTitle').placeholder = m === 'program' ? '예) 1일차 프로그램' : '예) 2일차 집합 장소 안내';
+  if (changed || !editN) clearN();
+  loadNotices();
+}
 // 오늘의 프로그램에 훈련 연결: 커서가 있는 줄 끝에 [[훈련:번호 제목]] 을 붙임 → 연수생 화면에서 [▶ 미리보기] 버튼
 function renderNPrev() {
   // 오늘의 프로그램: 시간표·번호 줄을 연수생 화면과 같은 항목 카드로 미리 보기

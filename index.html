@@ -110,6 +110,13 @@ header .me .av{width:28px;height:28px;border-radius:50%;background:var(--yellow)
 .ncard-home.prog .hd b i{color:var(--navy)}
 .ncard-home.prog .hd span{background:var(--navy);color:var(--yellow);font-size:13px;font-weight:700;border-radius:999px;padding:3px 11px;white-space:nowrap}
 .ncard-home.prog .it p{-webkit-line-clamp:unset;display:block}
+.ncard-home.prog .pdates{display:flex;gap:6px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}
+#hpDate:empty{display:none}
+.ncard-home.prog .pdates::-webkit-scrollbar{display:none}
+.ncard-home.prog .pdates button{flex:none;border:1px solid #E3E7EF;background:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:13px;font-weight:700;color:#4b5563;cursor:pointer}
+.ncard-home.prog .pdates button.on{background:#0B2A5E;border-color:#0B2A5E;color:#fff}
+.ncard-home.prog .it.pt{cursor:default}
+.ncard-home.prog .none{padding:16px 0 18px;color:#6b7280;font-size:14px}
 .ncard-home.prog .it-wrap{border-top:1px solid #EEF0F4;padding-bottom:12px}
 .ncard-home.prog .it-wrap:first-child{border-top:0}
 .ncard-home.prog .it-wrap .it{padding-bottom:8px}
@@ -632,7 +639,7 @@ header .me .sjm{background:var(--yellow);color:var(--navy);border-radius:999px;p
 
   <!-- 공지사항 -->
   <main class="wrap narrow hidden" data-view="notices">
-    <div class="chips" id="nFilter">
+    <div class="chips hidden" id="nFilter">
       <button class="chipb on" data-k="">전체</button><button class="chipb" data-k="program">오늘의 프로그램</button><button class="chipb" data-k="notice">공지</button>
     </div>
     <div id="nList"></div>
@@ -1063,31 +1070,9 @@ async function fetchNotices() { const d = await api('notices'); if (d.ok) notice
 async function loadHomeNotices() {
   await fetchNotices();
   const t = todayKST();
-  // 연수 프로그램은 홈 맨 위 카드에, 나머지는 아래 공지사항 카드에
-  // 오후 5시(KST) 전에는 오늘 프로그램, 5시부터는 미리 올라온 다음 연수일 프로그램을 보여 줌 (없으면 오늘 것 유지)
-  const evening = new Date(Date.now() + 9 * 36e5).getUTCHours() >= 17;
-  const progDates = [...new Set(notices.filter(n => n.kind === 'program' && n.date).map(n => n.date))].sort();
-  const nextD = evening ? progDates.find(d => d > t) : null;
-  const pd = nextD || t;
-  const tmr = new Date(new Date(t + 'T00:00:00Z').getTime() + 864e5).toISOString().slice(0, 10);
-  const prog = notices.filter(n => n.kind === 'program' && n.date === pd);
-  const pbox = $('hpList'); pbox.innerHTML = '';
-  $('hProg').classList.toggle('hidden', !prog.length);
-  $('hpT').innerHTML = `<i class="fa-solid fa-calendar-day"></i>${pd === t ? '오늘의' : pd === tmr ? '내일의' : '다음'} 연수 프로그램`;
-  $('hpDate').textContent = prog.length ? fmtD(pd) : '';
-  prog.forEach(n => {
-    // 교시·번호·시간 줄은 카드로 (assets/drill.js renderProgram, 카드를 누르면 교시 상세보기), 아니면 원래처럼 글로
-    const cards = n.body && window.DRILL ? DRILL.renderProgram(n.body, { date: n.date }) : null;
-    const w = document.createElement('div'); w.className = 'it-wrap';
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'it';
-    b.innerHTML = `<span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body && !cards ? `<p>${richBody(n.body)}</p>` : ''}`;
-    b.onclick = () => { openId = n.id; go('notices'); };
-    w.append(b);
-    if (cards) { const c = document.createElement('div'); c.className = 'cards'; c.innerHTML = cards; w.append(c); }
-    pbox.append(w);
-    if (cards) DRILL.enhance(w);
-  });
-  const list = notices.filter(n => !prog.includes(n)).slice(0, 3);
+  // 연수 프로그램은 공지사항과 따로, 홈 맨 위 카드에 항상 (공지 목록에는 안 나옴)
+  renderHomeProg();
+  const list = notices.filter(n => n.kind !== 'program').slice(0, 3);
   const box = $('hnList'); box.innerHTML = '';
   if (!list.length) box.innerHTML = '<div class="none">아직 올라온 글이 없어요.</div>';
   list.forEach(n => {
@@ -1101,6 +1086,42 @@ async function loadHomeNotices() {
   renderTiles();
   loadHomeChart();
   loadHomeVote();
+}
+// 홈 맨 위 연수 프로그램 카드 (항상 보임)
+//  고르는 날: 오늘 프로그램 → (오후 5시부터는 다음 연수일 것) → 다음 연수일 → 가장 최근 지난 연수일
+//  프로그램 날짜가 여러 개면 날짜 칩으로 다른 날도 볼 수 있음
+let progPick = null;
+function renderHomeProg() {
+  const t = todayKST();
+  const progs = notices.filter(n => n.kind === 'program' && n.date);
+  const dates = [...new Set(progs.map(n => n.date))].sort();
+  const evening = new Date(Date.now() + 9 * 36e5).getUTCHours() >= 17;
+  const auto = (evening && dates.find(d => d > t)) || (dates.includes(t) ? t : null) || dates.find(d => d > t) || dates[dates.length - 1] || null;
+  const pd = progPick && dates.includes(progPick) ? progPick : auto;
+  const tmr = new Date(new Date(t + 'T00:00:00Z').getTime() + 864e5).toISOString().slice(0, 10);
+  $('hProg').classList.remove('hidden');
+  $('hpT').innerHTML = `<i class="fa-solid fa-calendar-day"></i>${!pd || pd === t ? '오늘의' : pd === tmr ? '내일의' : pd > t ? '다음' : '지난'} 연수 프로그램`;
+  $('hpDate').textContent = pd ? fmtD(pd) : '';
+  const pbox = $('hpList'); pbox.innerHTML = '';
+  if (dates.length > 1) {
+    const ch = document.createElement('div'); ch.className = 'pdates';
+    ch.innerHTML = dates.map(d => `<button type="button" class="${d === pd ? 'on' : ''}" data-d="${d}">${esc(fmtD(d).replace(/^(\d+)월 (\d+)일/, '$1/$2'))}${d === t ? ' · 오늘' : ''}</button>`).join('');
+    ch.onclick = e => { const b = e.target.closest('[data-d]'); if (b) { progPick = b.dataset.d; renderHomeProg(); } };
+    pbox.append(ch);
+    setTimeout(() => ch.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
+  }
+  const prog = progs.filter(n => n.date === pd);
+  if (!prog.length) { pbox.insertAdjacentHTML('beforeend', '<div class="none">아직 올라온 연수 프로그램이 없어요.</div>'); return; }
+  prog.forEach(n => {
+    // 교시·번호·시간 줄은 타임라인으로 (assets/drill.js renderProgram), 아니면 글로
+    const cards = n.body && window.DRILL ? DRILL.renderProgram(n.body, { date: n.date }) : null;
+    const w = document.createElement('div'); w.className = 'it-wrap';
+    w.innerHTML = `<div class="it pt"><span class="k">${n.read ? '' : '<span class="badge">NEW</span>'}</span><b>${esc(n.title)}</b>${n.body && !cards ? `<p>${richBody(n.body)}</p>` : ''}</div>`;
+    if (cards) { const c = document.createElement('div'); c.className = 'cards'; c.innerHTML = cards; w.append(c); }
+    // 처음 손대면 읽음 처리 (pointerdown: 미리보기 버튼이 클릭을 가로채도 기록되게)
+    w.addEventListener('pointerdown', () => { if (!n.read) { n.read = true; w.querySelector('.badge')?.remove(); api('notice_read', { id: n.id }); renderTiles(); } });
+    pbox.append(w);
+  });
 }
 let homeDiaryAt = 0;
 async function loadHomeChart() {
@@ -1120,7 +1141,7 @@ async function loadNotices() {
 }
 document.querySelectorAll('#nFilter button').forEach(b => b.onclick = () => { nKind = b.dataset.k; document.querySelectorAll('#nFilter button').forEach(x => x.classList.toggle('on', x === b)); renderNotices(); });
 function renderNotices() {
-  const list = notices.filter(n => !nKind || n.kind === nKind);
+  const list = notices.filter(n => n.kind !== 'program'); // 연수 프로그램은 홈 맨 위 칸에서 따로
   const box = $('nList'); box.innerHTML = '';
   if (!list.length) { box.innerHTML = '<p class="empty">아직 올라온 글이 없어요.</p>'; return; }
   list.forEach(n => {
