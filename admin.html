@@ -37,7 +37,13 @@ header .t img{width:36px;height:36px;flex:none}
 header .r{display:flex;gap:8px;align-items:center;font-size:13px}
 header a,header button{color:#fff;background:rgba(255,255,255,.12);border:0;border-radius:999px;padding:6px 12px;text-decoration:none;font-weight:700;font-size:12.5px}
 .tabs{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:calc(58px + env(safe-area-inset-top));z-index:29}
-.tabs .in{max-width:1180px;margin:0 auto;display:flex;gap:2px;overflow-x:auto;padding:0 10px;scrollbar-width:none}
+.tabs .in{display:flex;gap:2px;overflow-x:auto;padding:0 10px;scrollbar-width:none;scroll-behavior:smooth}
+.tabs .in::-webkit-scrollbar{display:none}
+.tabs .in button:first-child{margin-left:auto}.tabs .in button:last-child{margin-right:auto} /* 다 들어가면 가운데, 넘치면 왼쪽부터 */
+.tabs .tsc{display:none;position:absolute;top:0;bottom:1px;width:44px;border:0;font-size:22px;font-weight:700;color:var(--text);cursor:pointer;z-index:2}
+.tabs .tsc.l{left:0;background:linear-gradient(90deg,#fff 55%,rgba(255,255,255,0))}
+.tabs .tsc.r{right:0;background:linear-gradient(270deg,#fff 55%,rgba(255,255,255,0))}
+.tabs.ovf:not(.at-s) .tsc.l,.tabs.ovf:not(.at-e) .tsc.r{display:block}
 .tabs button{border:0;background:none;padding:13px 14px 11px;font-weight:700;color:var(--dim);white-space:nowrap;border-bottom:3px solid transparent}
 .tabs button.on{color:var(--text);border-bottom-color:var(--yellow)}
 .wrap{max-width:1180px;margin:0 auto;padding:16px}
@@ -195,7 +201,7 @@ tr.hit td{background:#FFF7F4}
 </div>
 
 <div id="app" class="hidden">
-  <nav class="tabs"><div class="in" id="tabs">
+  <nav class="tabs" id="tabsNav"><button type="button" class="tsc l" aria-label="앞 탭 보기">‹</button><button type="button" class="tsc r" aria-label="다음 탭 보기">›</button><div class="in" id="tabs">
     <button data-t="people" class="on">👥 연수생·강사</button>
     <button data-t="features">🔓 기수별 기능</button>
     <button data-t="daily">🗳️ 일정·투표·배정</button>
@@ -544,8 +550,28 @@ async function load() {
 
 /* ---------------- 탭 ---------------- */
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+// 탭이 많아 넘치면: 양 끝 ‹ › 버튼, 마우스 휠로 옆으로 넘기기, 고른 탭은 보이게
+(() => {
+  const nav = $('tabsNav'), row = $('tabs');
+  const upd = () => {
+    nav.classList.toggle('ovf', row.scrollWidth > row.clientWidth + 2);
+    nav.classList.toggle('at-s', row.scrollLeft < 4);
+    nav.classList.toggle('at-e', row.scrollLeft + row.clientWidth > row.scrollWidth - 4);
+  };
+  row.addEventListener('scroll', upd, { passive: true });
+  window.addEventListener('resize', upd);
+  if (window.ResizeObserver) new ResizeObserver(upd).observe(row);
+  nav.querySelector('.tsc.l').onclick = () => row.scrollBy({ left: -row.clientWidth * .6 });
+  nav.querySelector('.tsc.r').onclick = () => row.scrollBy({ left: row.clientWidth * .6 });
+  row.addEventListener('wheel', e => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault(); row.scrollLeft += e.deltaY;
+  }, { passive: false });
+  setTimeout(upd, 0);
+})();
 function showTab(t) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  document.querySelector('#tabs button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const sec = t === 'program' ? 'notice' : t; // 오늘의 프로그램 탭은 공지 글쓰기 칸을 프로그램 모드로 씀
   document.querySelectorAll('section[data-s]').forEach(s => s.classList.toggle('hidden', s.dataset.s !== sec));
   sessionStorage.setItem('sv_admin_tab', t);
