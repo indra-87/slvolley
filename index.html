@@ -1369,8 +1369,8 @@ $('acAsk').onclick = e => { if (e.target.id === 'acAsk') $('acAsk').classList.ad
 
 /* ---------- 에프터서비스 ---------- */
 let ac = { join: null, parts: [] };
-const DPARTS = ['리시브', '수비', '공격', '세트'];
-const DICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세트': '🙌' };
+const DPARTS = ['리시브', '수비', '공격', '세터'];
+const DICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세터': '🙌' };
 async function loadAftercare() {
   const d = await api('aftercare_get');
   if (!d.ok) return toast(d.message);
@@ -1482,7 +1482,7 @@ function myLineup(day) {
 }
 
 /* 홈 투표 카드 (공지사항 아래) */
-const PCOL = { '리시브': ['#0F7A55', '#D7F2E3'], '수비': ['#1F4FA8', '#E3ECFB'], '공격': ['#B3261E', '#FDE4E1'], '세트': ['#5B45C6', '#EFEBFC'], '미정': ['#7A5C00', '#FFF1CC'] };
+const PCOL = { '리시브': ['#0F7A55', '#D7F2E3'], '수비': ['#1F4FA8', '#E3ECFB'], '공격': ['#B3261E', '#FDE4E1'], '세터': ['#5B45C6', '#EFEBFC'], '미정': ['#7A5C00', '#FFF1CC'] };
 let hvDay = null;
 const inBatch = (t, b) => String(t.batch || '').split(',').map(x => x.trim()).includes(b);
 const myPref = () => daily?.pref?.positions || [];

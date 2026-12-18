@@ -39,6 +39,7 @@ supabase/
   migrations/006_review_created_at.sql  연수 후기 처음 쓴 시각
   migrations/007_review_per_batch.sql   연수 후기를 기수별로 따로 저장
   migrations/008_drills.sql         훈련 프로그램(vball_drills)과 공개 읽기 함수
+  migrations/009_part_setter.sql        선택 파트 이름 세트 → 세터
 manifest.webmanifest  홈 화면에 추가할 때 앱 이름·아이콘
 ```
 

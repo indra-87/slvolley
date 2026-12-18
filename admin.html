@@ -414,7 +414,7 @@ tr.hit td{background:#FFF7F4}
     </div>
     <div class="card">
       <h3>연수 일정 등록</h3>
-      <p class="hint">날짜를 등록하면 연수생이 그날의 <b>선택 파트</b>(리시브·수비·공격·세트)를 미리 투표해요. <b>시스템 훈련·연습게임</b>을 켜면 희망 포지션도 받아요. 투표는 <b>연수 당일까지</b> 열려 있고, [마감]을 켜면 바로 닫혀요.</p>
+      <p class="hint">날짜를 등록하면 연수생이 그날의 <b>선택 파트</b>(리시브·수비·공격·세터)를 미리 투표해요. <b>시스템 훈련·연습게임</b>을 켜면 희망 포지션도 받아요. 투표는 <b>연수 당일까지</b> 열려 있고, [마감]을 켜면 바로 닫혀요.</p>
       <div class="grid">
         <label class="lb">날짜<input id="dyDate" type="date" class="field"></label>
         <label class="lb">메모 (선택)<input id="dyTitle" class="field" maxlength="40" placeholder="예) 3일차"></label>
@@ -1111,7 +1111,7 @@ $('rXls').onclick = () => {
 };
 
 /* ---------------- 일정·투표·배정 ---------------- */
-const DPARTS = ['리시브', '수비', '공격', '세트'], DICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세트': '🙌' };
+const DPARTS = ['리시브', '수비', '공격', '세터'], DICON = { '리시브': '🤲', '수비': '🛡️', '공격': '💥', '세터': '🙌' };
 const POSL = LINEUP.POS;
 /* ---------------- 슬기 지수 ---------------- */
 let SC = null;
@@ -1402,7 +1402,7 @@ function renderAc() {
 }
 $('acXls').onclick = () => {
   if (typeof XLSX === 'undefined') return;
-  const rows = [['이름', '기수', '참여', '리시브', '수비', '공격', '세트', '하고 싶은 말', '응답일']].concat(AC.filter(r => r.active && inB(r, $('acB').value)).map(r => { const a = r.aftercare; return [r.name, r.batch, a ? (a.join_yes ? '신청' : '어려움') : '미응답', ...DPARTS.map(p => a?.parts?.includes(p) ? 'O' : ''), a?.memo || '', a ? new Date(a.updated_at).toLocaleString('ko-KR') : '']; }));
+  const rows = [['이름', '기수', '참여', '리시브', '수비', '공격', '세터', '하고 싶은 말', '응답일']].concat(AC.filter(r => r.active && inB(r, $('acB').value)).map(r => { const a = r.aftercare; return [r.name, r.batch, a ? (a.join_yes ? '신청' : '어려움') : '미응답', ...DPARTS.map(p => a?.parts?.includes(p) ? 'O' : ''), a?.memo || '', a ? new Date(a.updated_at).toLocaleString('ko-KR') : '']; }));
   const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '에프터서비스'); XLSX.writeFile(wb, '에프터서비스_신청.xlsx');
 };
 

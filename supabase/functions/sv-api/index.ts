@@ -23,7 +23,7 @@ const INSTRUCTOR = "강사";
 const USER_HOURS = 12, ADMIN_HOURS = 6, MAX_FAIL = 5, LOCK_MIN = 10;
 const FEATURES = ["survey", "ai", "videos", "diary", "review", "daily", "aftercare", "score"] as const;
 const SV_FEATS = ["survey", "videos", "diary", "review", "daily", "aftercare", "score"];
-const DPARTS = ["리시브", "수비", "공격", "세트"]; // 매일 선택 연습 파트·에프터서비스 파트
+const DPARTS = ["리시브", "수비", "공격", "세터"]; // 매일 선택 연습 파트·에프터서비스 파트
 const PARTS = ["리시브", "수비", "공격", "세터(토스)"];
 const POS = ["레프트", "세터", "라이트", "센터(속공)", "앞차", "백차", "레프트백", "센터백", "라이트백"];
 const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); // KST
