@@ -308,6 +308,10 @@ tr.hit td{background:#FFF7F4}
     <div class="card">
       <div class="row" style="justify-content:space-between"><h3 style="margin:0">응답 목록 <span class="hint" id="sListHint" style="font-weight:700;color:var(--coral-d)"></span></h3>
         <select id="sPart" class="field" style="width:auto"><option value="">모든 파트</option></select></div>
+      <div class="row" id="sSort" style="gap:6px;margin-top:10px" role="group" aria-label="정렬">
+        <button type="button" class="anybtn on" data-s="name" style="margin:0">기수·이름순</button>
+        <button type="button" class="anybtn" data-s="old" style="margin:0">제출 날짜순 (먼저 낸 분 위)</button>
+        <button type="button" class="anybtn" data-s="new" style="margin:0">최근 제출순 (최근이 위)</button></div>
       <div class="scroll" style="margin-top:10px"><table class="cards"><thead><tr><th>이름</th><th>기수</th><th>파트</th><th>희망 포지션</th><th>하고 싶은 말</th><th>제출</th></tr></thead><tbody id="sT"></tbody></table></div>
     </div>
     <div class="card"><h3>아직 안 낸 사람 <span id="sNoCnt"></span></h3><div id="sNo" style="line-height:2"></div></div>
@@ -787,7 +791,7 @@ async function loadSurvey() {
   const p = $('sPart'), pc = p.value; p.innerHTML = '<option value="">모든 파트</option>' + d.parts.map(x => `<option>${esc(x)}</option>`).join(''); p.value = pc;
   renderSurvey();
 }
-let selPos = ''; const ANY = '__any';
+let selPos = '', sSort = 'name'; const ANY = '__any';
 function whoBox(title, people, kind) {
   const list = [...people].sort((a, b) => ko(a.name, b.name));
   // 기수별로 나눠 보여 줌 (두 기수 모두 참여한 분은 양쪽에 표시)
@@ -828,7 +832,9 @@ function renderSurvey() {
   document.querySelectorAll('.who [data-x]').forEach(bn => bn.onclick = () => { if (bn.dataset.x === 'pos') selPos = ''; else $('sPart').value = ''; renderSurvey(); });
   // 응답 목록: 파트·포지션 선택으로 거르기
   const hitIds = selPos ? new Set(posPeople.map(r => r.id)) : null;
-  const list = done.filter(r => (!part || r.survey.part === part) && (!hitIds || hitIds.has(r.id))).sort((a, b2) => ko(a.batch, b2.batch) || ko(a.name, b2.name));
+  const list = done.filter(r => (!part || r.survey.part === part) && (!hitIds || hitIds.has(r.id))).sort((a, b2) => sSort === 'name' ? ko(a.batch, b2.batch) || ko(a.name, b2.name)
+    : (sSort === 'old' ? 1 : -1) * (new Date(a.survey.updated_at) - new Date(b2.survey.updated_at)));
+  document.querySelectorAll('#sSort button').forEach(bn => bn.classList.toggle('on', bn.dataset.s === sSort));
   $('sListHint').textContent = (part || selPos) ? `· ${[part, selPos === ANY ? '포지션 상관없음' : selPos].filter(Boolean).join(' + ')} (${list.length}명)` : '';
   $('sT').innerHTML = list.length ? list.map(r => `<tr class="${hitIds ? 'hit' : ''}"><td data-l="이름" class="nw"><b>${esc(r.name)}</b></td><td data-l="기수"><span class="chip">${esc(bt(r))}</span></td>
     <td data-l="파트" class="nw">${esc(r.survey.part)}</td><td data-l="포지션">${(r.survey.positions || []).map(x => x === selPos ? `<b style="color:var(--coral-d)">${esc(x)}</b>` : esc(x)).join(', ') || '상관없음'}</td>
@@ -839,6 +845,7 @@ function renderSurvey() {
   $('sNoCnt').textContent = `(${no.length}명)`;
   $('sNo').innerHTML = no.map(r => `<span class="pchip" style="cursor:default">${esc(r.name)} · ${esc(bt(r))}</span>`).join('') || '<span class="hint">모두 제출했어요! 🎉</span>';
 }
+document.querySelectorAll('#sSort button').forEach(bn => bn.onclick = () => { sSort = bn.dataset.s; renderSurvey(); });
 $('sF').onchange = () => { selPos = ''; renderSurvey(); }; $('sPart').onchange = renderSurvey; $('sReload').onclick = loadSurvey;
 $('sXls').onclick = () => {
   if (!S || typeof XLSX === 'undefined') return;
