@@ -540,6 +540,7 @@ async function start() {
   const me = await api('me');
   if (!me.ok || me.user.role === 'trainee') { out(); if (me.ok) say('loginMsg', '강사 계정만 들어올 수 있어요.', true); return; }
   say('loginMsg', '');
+  if (me.token) localStorage.setItem('sv_token', me.token); // 강사 계정 로그인 유지 기간 연장
   $('who').textContent = me.user.role === 'admin' ? '관리자 비밀번호' : me.user.name + ' 강사님';
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('logout').classList.remove('hidden');
   await load();

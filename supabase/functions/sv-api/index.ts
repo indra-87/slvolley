@@ -20,7 +20,7 @@ const SECRET = Deno.env.get("SV_TOKEN_SECRET") || SERVICE_KEY;
 const ADMIN_PASSWORD = Deno.env.get("ADMIN_PASSWORD") || "";
 
 const INSTRUCTOR = "강사";
-const USER_HOURS = 12, ADMIN_HOURS = 6, MAX_FAIL = 5, LOCK_MIN = 10;
+const USER_HOURS = 24 * 60, ADMIN_HOURS = 6, MAX_FAIL = 5, LOCK_MIN = 10;
 const FEATURES = ["survey", "ai", "videos", "diary", "review", "daily", "aftercare", "score"] as const;
 const SV_FEATS = ["survey", "videos", "diary", "review", "daily", "aftercare", "score"];
 const DPARTS = ["리시브", "수비", "공격", "세터"]; // 매일 선택 연습 파트·에프터서비스 파트
@@ -766,7 +766,8 @@ Deno.serve(async (req) => {
     const need = (k: keyof typeof feats) => feats[k] || s.role !== "trainee" ? null : fail("지금은 열려 있지 않은 기능이에요.", 403);
 
     if (a === "me") await logVisit(s.trainee);
-    if (a === "me") return json({ ok: true, user: s.trainee ? pub(s.trainee) : { id: null, name: "관리자", batch: "", role: "admin" }, features: feats, notice: await notice(), ...(await flags(s.trainee)) });
+    // 로그인 유지: 앱을 열 때마다(me) 연수생·강사 토큰을 60일짜리로 새로 발급 (계정 중지·삭제는 매 요청 DB 확인으로 바로 반영)
+    if (a === "me") return json({ ok: true, ...(s.trainee ? { token: await issue({ r: s.tok.r, id: s.trainee.id, n: s.trainee.name }, USER_HOURS) } : {}), user: s.trainee ? pub(s.trainee) : { id: null, name: "관리자", batch: "", role: "admin" }, features: feats, notice: await notice(), ...(await flags(s.trainee)) });
     if (a === "survey_get") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("survey") || await surveyGet(s.trainee); }
     if (a === "survey_save") { if (!s.trainee) return fail("연수생 계정으로 이용해 주세요."); return need("survey") || await surveySave(s.trainee, b); }
     if (a === "videos") return need("videos") || await videosList(s.role === "trainee" ? s.trainee!.batch : null);

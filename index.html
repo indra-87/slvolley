@@ -835,6 +835,7 @@ async function enter() {
 async function refresh() {
   const d = await api('me');
   if (!d.ok) return;
+  if (d.token) localStorage.setItem('sv_token', d.token); // 로그인 유지 기간 연장
   setUser(d.user); setFeatures(d); showNotice(d.notice); renderTiles(); refreshScore();
   const v = curView();
   if (!allowed(v)) { toast('지금은 열려 있지 않은 기능이에요.'); go('home'); }
