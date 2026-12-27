@@ -55,7 +55,7 @@ const MOTION: Record<string, { ko: string; look: string; keys: string[] }> = {
 const KEY_KO: Record<string, string> = { toss: "토스(공이 손을 떠남)", start: "출발", takeoff: "도약", cock: "팔 당김", hit: "타격(공 닿음)", land: "착지", ready: "준비", follow: "마무리" };
 const RANGE: Record<string, [number, number]> = {
   peak_diff: [-0.6, 0.6], toss_start: [-2, 3], toss_takeoff: [-1, 4], toss_hit: [0, 5], airtime: [0.1, 1.1], jump_cm: [1, 150], jump_v: [0.3, 6],
-  hit_elbow: [0, 180], land_knee: [0, 180], hit_knee: [0, 180], ext_elbow: [0, 180], ball_front: [-2, 2], arm_back: [-1, 1], lean: [-90, 90], reach_cm: [140, 400], net_cm: [200, 230],
+  hit_elbow: [0, 180], land_knee: [0, 180], hit_knee: [0, 180], ext_elbow: [0, 180], ball_front: [-2, 2], arm_back: [-1, 1], lean: [-90, 90], reach_cm: [140, 400], net_cm: [200, 230], ball_up: [0, 5], ball_deg: [-90, 90],
 };
 function cleanMetrics(x: any) {
   const o: Record<string, number> = {};
@@ -81,6 +81,8 @@ function describe(motion: string, m: Record<string, number>) {
   if (m.ext_elbow != null) L.push(`공을 보낸 뒤 팔꿈치가 가장 펴졌을 때: ${Math.round(m.ext_elbow)}도`);
   if (m.hit_knee != null) L.push(`공이 닿을 때 무릎 각도: ${Math.round(m.hit_knee)}도 (180도가 곧게 선 것)`);
   if (m.lean != null) L.push(Math.abs(m.lean) < 4 ? "상체: 거의 곧음" : `상체: ${m.lean > 0 ? "앞으로" : "뒤로"} ${Math.abs(Math.round(m.lean))}도 기울어짐`);
+  if (m.ball_up != null) L.push(`공을 보낸 뒤 가장 높이 뜬 곳: 머리 위로 본인 키의 약 ${m.ball_up.toFixed(1)}배 (추정값. 목적에 따라 알맞은 높이가 다르므로 높다 낮다로 평가하지 않음)`);
+  if (m.ball_deg != null) L.push(`공이 나간 방향: 바닥에서 ${m.ball_deg < 0 ? "아래" : "위"}로 약 ${Math.abs(Math.round(m.ball_deg))}도 (90도가 곧장 위. 옆에서 찍었을 때만 맞는 추정값이라 이것만으로 잘못이라고 하지 않음)`);
   if (m.airtime != null) L.push(`체공 시간: ${n(m.airtime)}초`);
   if (m.land_knee != null) L.push(`착지 뒤 무릎이 가장 굽혀졌을 때: ${Math.round(m.land_knee)}도${m.land_knee > 160 ? " → 무릎을 거의 편 채 착지함 (다칠 수 있어 먼저 고쳐야 함)" : ""}`);
   return L;

@@ -32,13 +32,14 @@
     airtime: ['체공 시간', v => v.toFixed(2) + '초'], jump_cm: ['점프 높이', v => '약 ' + Math.round(v) + 'cm'], jump_v: ['도약 속도', v => '초속 ' + v.toFixed(1) + 'm'],
     hit_elbow: ['팔꿈치 각도', v => Math.round(v) + '°'], land_knee: ['착지 무릎', v => Math.round(v) + '°'],
     ball_front: ['공 위치', v => v >= 0.1 ? '몸 앞' : v > -0.05 ? '머리 위' : '몸 뒤'],
+    ball_up: ['머리 위로 뜬 공 높이', v => `키의 ${v.toFixed(1)}배`], ball_deg: ['공이 나간 방향', v => `위로 ${Math.round(v)}°`],
     arm_back: ['팔 당김', v => v >= 0.05 ? '어깨 뒤까지' : '덜 당김'],
     hit_knee: ['무릎 각도', v => Math.round(v) + '°'], ext_elbow: ['끝날 때 팔꿈치', v => Math.round(v) + '°'], lean: ['몸 기울기', v => Math.abs(v) < 4 ? '거의 곧음' : `${v > 0 ? '앞으로' : '뒤로'} ${Math.abs(Math.round(v))}°`],
   };
   const TILES = {
     spike: ['reach_cm', 'peak_diff', 'toss_start', 'ball_front', 'hit_elbow', 'arm_back', 'airtime', 'jump_cm', 'jump_v', 'land_knee'],
     serve: ['hit_elbow', 'ball_front', 'arm_back', 'airtime', 'jump_cm'], block: ['reach_cm', 'airtime', 'jump_cm', 'hit_elbow', 'land_knee'],
-    toss: ['hit_elbow', 'hit_knee', 'ext_elbow', 'lean'], over: ['hit_elbow', 'hit_knee', 'ext_elbow', 'lean'], under: ['hit_elbow', 'hit_knee', 'lean'],
+    toss: ['ball_up', 'ball_deg', 'hit_elbow', 'hit_knee', 'ext_elbow', 'lean'], over: ['ball_up', 'ball_deg', 'hit_elbow', 'hit_knee', 'ext_elbow', 'lean'], under: ['ball_up', 'ball_deg', 'hit_elbow', 'hit_knee', 'lean'],
   };
 
   /* ---------- 작은 도구 ---------- */
@@ -386,6 +387,60 @@
     return { ev, unsure: new Set([...unsure].filter(k => ev[k] != null)) };
   }
 
+  /* ---------- 공 궤적 (assets/ball.js) ---------- */
+  // 저장된 장면에서 공 후보 찾기 (1초에 30장이면 충분)
+  async function ballLook(shots, t, dt, onp, alive) {
+    const B = window.SvBall, step = Math.max(1, Math.round(1 / 30 / dt)), asp = shots.h / shots.w, F = [], G = [];
+    for (let i = 0; i < t.length; i += step) { if (!alive()) return null; const img = await pic(shots, i); G.push(B.gray(img, asp)); img.close?.(); F.push({ t: t[i], c: [] }); if (i % 10 === 0) { onp?.(i / t.length * 0.4); await tick(); } }
+    const c = await B.find(G, asp, v => onp?.(0.4 + v * 0.6), alive); if (!c) return null; F.forEach((f, i) => f.c = c[i]); return B.arcs(F, asp);
+  }
+  // 고른 사람이 친 공을 골라 장면마다 위치로. 결과를 T.fl 에 둠
+  function flight(T, arcs, m, hit, shots) {
+    const B = window.SvBall, k = 1000 / Math.max(shots.w, shots.h), H = body(T), near = t => clamp(Math.round((t - T.t[0]) / T.dt), 0, T.t.length - 1), sc = p => p && [p[0] / k, p[1] / k, p[2] ?? 1];
+    const c = B.choose(arcs, T.t[hit], t => { const p = T.pts[near(t)]; return [[p[5][0] * k, p[5][1] * k], [p[6][0] * k, p[6][1] * k]]; }, H * k, m); if (!c) return null;
+    const fl = { p: T.t.map(t => sc(c.at(t))) }; if (fl.p.filter(Boolean).length < 4) return null;
+    const h = c.hit; if (h && m !== 'block') {
+      fl.hit = near(h.t); fl.ball = (fl.p[fl.hit] || [h.x / k, h.y / k]).slice(0, 2);
+      if (m === 'spike' || m === 'serve') { const i = c.chain.indexOf(h.from), a = i > 0 ? c.cut[i - 1] : h.from.a; if ((i > 0 || a > T.t[0] + 0.08) && h.from.f.vel(a)[1] < -120 && h.t - a > 0.2) fl.toss = near(a); }
+      else if (h.v[1] < 0) {
+        fl.deg = Math.atan2(-h.v[1], Math.abs(h.v[0])) * 180 / Math.PI; const top = h.t - h.v[1] / h.to.f.g, p = T.pts[fl.hit];
+        if (h.to.f.g > 300 && top < h.to.b + 0.15 && p[0][2] >= 0.5) fl.up = (p[0][1] - H * 0.09 - h.to.f.at(top)[1] / k) / H;
+      }
+    }
+    return fl;
+  }
+  async function addFlight(o, shots, base, T, bd, alive) { // 공을 못 찾아도 분석은 그대로 이어 감
+    if (!window.SvBall) return;
+    try {
+      if (!base.air) {
+        const S = o.scan, a = T.t[0], b = T.t[T.t.length - 1]; if (S && S.from <= a + 0.05 && S.to >= b - 0.05) base.air = S.arcs;
+        else { const pr = progress(bd, '공을 따라가고 있어요', '공이 날아간 길과 맞은 순간을 찾아요.'); let on = true; base.air = await Promise.race([ballLook(shots, T.t, T.dt, pr, () => on && alive()), new Promise(r => setTimeout(() => { on = false; r(null); }, 60000))]); }
+      }
+      if (base.air?.length) T.fl = flight(T, base.air, o.motion, base.kept?.hit ?? base.hit, shots);
+    } catch (e) { console.warn('공 궤적 찾기 안 됨', e); }
+  }
+  const ballOn = { get: () => { try { return localStorage.getItem('sv_ball') !== '0'; } catch { return true; } }, set: v => { try { localStorage.setItem('sv_ball', v ? '1' : '0'); } catch { /* 저장 안 돼도 이번에는 바뀜 */ } } };
+  function drawFlight(x, P, i, k) { // 지나온 길은 진하게, 앞으로 갈 길은 흐리게
+    const line = (a, b, c, w, dash) => { x.beginPath(); let on = false; for (let j = a; j <= b; j++) { const p = P[j]; if (!p) { on = false; continue; } on ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); on = true; } x.setLineDash(dash || []); x.strokeStyle = c; x.lineWidth = w * k; x.stroke(); x.setLineDash([]); };
+    x.lineCap = x.lineJoin = 'round'; line(i, P.length - 1, 'rgba(6,18,42,.45)', 5, [5 * k, 7 * k]); line(i, P.length - 1, 'rgba(160,236,255,.9)', 2.4, [5 * k, 7 * k]); line(0, i, 'rgba(6,18,42,.5)', 6); line(0, i, '#7FE3FF', 3);
+    const p = P[i]; if (p) { x.beginPath(); x.arc(p[0], p[1], 9 * k, 0, 7); x.strokeStyle = 'rgba(6,18,42,.6)'; x.lineWidth = 5 * k; x.stroke(); x.strokeStyle = '#7FE3FF'; x.lineWidth = 2.6 * k; x.stroke(); }
+  }
+  // 영상을 한 번 재생하며 공만 먼저 따라가 '공이 맞는 순간'을 미리 찾음
+  async function scan(blob, motion, alive) {
+    const B = window.SvBall; if (!B || !('VideoFrame' in window) || !HTMLVideoElement.prototype.requestVideoFrameCallback) return null;
+    const loaded = B.load(), host = document.createElement('div'); loaded.catch(() => {}); host.style.cssText = 'position:absolute;left:0;top:0'; root.appendChild(host); let v;
+    try {
+      v = await openVideo(blob, host, true); const len = 12, from = Math.max(0, v._dur / 2 - len / 2), to = Math.min(v._dur, from + len), asp = v.videoHeight / v.videoWidth, F = [], G = []; if (from) await seek(v, from);
+      await new Promise((res, rej) => {
+        const end = setTimeout(res, (to - from) * 1600 + 3000), fin = () => { clearTimeout(end); res(); };
+        const cb = () => { if (!alive()) return fin(); let t; try { const f = new VideoFrame(v); t = f.timestamp / 1e6; if (!F.length || t - F[F.length - 1].t > 0.024) { G.push(B.gray(f, asp)); F.push({ t, c: [] }); } f.close(); } catch (e) { clearTimeout(end); return rej(e); } if (t >= to) return fin(); v.requestVideoFrameCallback(cb); };
+        v.requestVideoFrameCallback(cb); v.onended = fin; v.play().catch(rej);
+      });
+      v.pause(); if (!alive() || F.length < 12) return null; await loaded; const c = await B.find(G, asp, null, alive); if (!c) return null; F.forEach((f, i) => f.c = c[i]);
+      const arcs = B.arcs(F, asp); return { arcs, from: F[0].t, to: F[F.length - 1].t, hits: B.hits(arcs, motion, v._dur || 1e9) };
+    } catch (e) { console.warn('공 미리 찾기 안 됨', e); return null; } finally { if (v) { URL.revokeObjectURL(v._url); v.removeAttribute('src'); } host.remove(); }
+  }
+
   /* ---------- 숫자 계산 (안 보인 관절은 계산하지 않음) ---------- */
   // 높이 재기. 1) 네트를 자로: 네트 위끝과 바닥(도약 전 본인 발 위치, 또는 직접 짚은 곳) 사이가 200 또는 230cm  2) 키를 자로: 화면 속 몸 크기와 도약 전 발 위치
   const netFit = (T, mk) => mk.net && mk.net.length === 2 && mk.netH ? body(T) * mk.netH / (mk.net[1][1] - mk.net[0][1]) : null; // 네트 기준으로 본 몸 크기(cm)
@@ -431,6 +486,7 @@
       if (ev.cock != null && ok(ev.cock, [J.sh[arm], J.wr[arm]])) { const p = T.pts[ev.cock]; put('arm_back', (p[J.sh[arm]][0] - p[J.wr[arm]][0]) * dir / H); }
       if (ball && nearSeen(T, hit)) put('ball_front', (ball[0] - shOf(T.pts[hit])[0]) * dir / H);
     } else put('hit_elbow', avg([elb(hit, 0), elb(hit, 1)]));
+    if (['toss', 'over', 'under'].includes(m) && T.fl && Math.abs((T.fl.hit ?? -9) - hit) * T.dt < 0.1) { if (T.fl.up > 0 && T.fl.up < 5) put('ball_up', T.fl.up); if (T.fl.deg != null) put('ball_deg', T.fl.deg); }
     if (ev.takeoff != null && ev.land != null) {
       const air = t('land') - t('takeoff');
       if (air > 0.15 && air < 0.82) { put('airtime', air); put('jump_v', 9.81 * air / 2); put('jump_cm', 9.81 * air * air / 8 * 100); }
@@ -509,7 +565,7 @@
   .mz .mis{border-top:1px solid rgba(255,255,255,.16);margin-top:14px;padding-top:14px}.mz .mis h3{font-size:16px;font-weight:700;margin:0 0 2px}.mz .mi{display:flex;align-items:center;gap:12px;border:1.5px dashed rgba(255,255,255,.28);border-radius:14px;padding:12px 12px 12px 14px;margin-top:8px}.mz .mi>div{flex:1;min-width:0}.mz .mi b{font-size:15.5px}.mz .mi .it{flex:none;height:auto;min-height:48px;padding:6px 12px;line-height:1.3;background:#F8BE34;border-color:#F8BE34;color:#0B2A5E}.mz .mx{margin-top:10px;font-size:13px;color:#9FB0D0}
   .mz .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:13px;background:rgba(255,255,255,.1);margin-top:12px}.mz .seg button{min-height:42px;border:0;border-radius:10px;background:none;color:#C9D3E8;font-size:14.5px;font-weight:700}.mz .seg [aria-checked=true]{background:#fff;color:#0B2A5E}.mz .mk{margin-top:14px}.mz .mk span{color:#9FB0D0}.mz .mk .chips{margin-top:6px}.mz .clr{color:#FFB4A8;border-color:rgba(255,180,168,.5)}
   .mz .ld{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:14.5px;font-weight:600;color:#fff}
-  .mz .tl{display:block;width:calc(100% - 104px);height:6px;margin:0 52px;border-radius:3px;image-rendering:pixelated}
+  .mz .tline{display:block;width:calc(100% - 104px);height:6px;margin:0 52px;border-radius:3px;image-rendering:pixelated}
   .mz .graph{width:100%;display:block;margin-top:6px}.mz button:focus-visible,.mz a:focus-visible,.mz input:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}`;
   let root = null, live = 0;
   function shell(title) {
@@ -554,9 +610,10 @@
     }
     try { v = await openVideo(o.blob, root); } catch (e) { return alive() && errorView(bd, e.message); }
     if (!alive()) return;
-    bd.innerHTML = `<h2>${mo.hit}으로 옮겨 주세요</h2><p>막대로 대강 맞춘 뒤 화살표로 한 장면씩 맞추면 돼요.</p>
+    bd.innerHTML = `<h2>${mo.hit}으로 옮겨 주세요</h2><p class="bh">막대로 대강 맞춘 뒤 화살표로 한 장면씩 맞추면 돼요.</p>
       <div class="stage"><canvas></canvas></div>
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="1000" value="500" aria-label="영상 위치"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
+      <p class="bf" aria-live="polite" style="margin-top:8px"></p><div class="chips bc" style="display:none"></div>
       <button class="go" type="button">이 순간이에요</button><p class="note">옆에서, 온몸이 나오게, 다른 사람과 겹치지 않게 찍은 영상이 가장 정확해요. 공과 토스하는 사람까지 나오면 타이밍도 볼 수 있어요.${mo.tap && mo.tap.includes('net') ? ' 높이는 네트 기둥 쪽에서 네트와 나란히 보고 찍을 때 가장 정확해요.' : ''}</p>`;
     const cv = bd.querySelector('canvas'), x = cv.getContext('2d'), sl = bd.querySelector('input'), go = bd.querySelector('.go');
     const k = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight)); cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
@@ -566,10 +623,21 @@
       while (want != null) { const w = want; want = null; await seek(v, w); cur = w; if (!alive()) return; x.drawImage(v, 0, 0, cv.width, cv.height); }
       busy = false; sl.value = cur / v._dur * 1000;
     };
-    sl.oninput = () => show(sl.value / 1000 * v._dur);
-    bd.querySelectorAll('[data-d]').forEach(b => b.onclick = () => show((want ?? cur) + b.dataset.d / v._fps));
+    let moved = false, scanning = true; const jump = t => show(Math.round(t * v._fps) / v._fps + 0.3 / v._fps);
+    sl.oninput = () => { moved = true; show(sl.value / 1000 * v._dur); };
+    bd.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { moved = true; show((want ?? cur) + b.dataset.d / v._fps); });
+    if (window.SvBall && o.motion !== 'block') (async () => { // 공을 먼저 따라가 맞는 순간을 골라 줌. 기다리지 않아도 됨
+      const bf = bd.querySelector('.bf'), bc = bd.querySelector('.bc'); bf.textContent = '공이 맞는 순간을 찾는 중이에요… 기다리지 않고 직접 맞춰도 돼요.';
+      const S = await scan(o.blob, o.motion, () => scanning && alive()); if (!scanning || !alive() || !bd.contains(bf)) return; o.scan = S;
+      const hs = []; for (const h of S?.hits || []) if (hs.length < 4 && hs.every(q => Math.abs(q.t - h.t) > 0.25)) hs.push(h);
+      if (!hs.length) { bf.textContent = S ? '공이 맞는 순간은 찾지 못했어요. 직접 맞춰 주세요.' : ''; return; }
+      bf.textContent = hs.length > 1 ? '공이 맞는 순간을 여러 곳 찾았어요. 본인 순간을 골라 주세요.' : moved ? '공이 맞는 순간을 찾았어요. 누르면 그 장면으로 가요.' : '공이 맞는 순간을 찾아 맞춰 두었어요. 맞으면 아래 버튼을 눌러 주세요.';
+      if (hs.length > 1 || moved) { bc.style.display = ''; bc.innerHTML = hs.map((h, i) => [h, i]).sort((a, b) => a[0].t - b[0].t).map(([h, i]) => `<button class="chip2" type="button" data-h="${i}">${h.t.toFixed(1)}초</button>`).join(''); bc.querySelectorAll('button').forEach(b => b.onclick = () => { moved = true; jump(hs[b.dataset.h].t); }); }
+      if (!moved) jump(hs[0].t);
+    })();
     const guard = p => p.catch(e => { console.error(e); if (alive()) errorView(bd, '분석 중 문제가 생겼어요. 인터넷 연결을 확인하고 다시 해 보세요.', () => open(o)); });
     go.onclick = () => guard((async () => {
+      scanning = false; go.disabled = true;
       const tHit = want ?? cur, dt = 1 / v._fps, times = [], before = Math.floor(Math.min(mo.pre, tHit) / dt), after = Math.max(0, Math.floor(Math.min(mo.post, v._dur - 0.03 - tHit) / dt));
       for (let i = -before; i <= after; i++) times.push(tHit + i * dt);
       const shots = await grab(v, times, progress(bd, '장면을 준비하고 있어요', '잠깐이면 돼요.'), alive); if (!shots) return;
@@ -587,7 +655,7 @@
       <div class="seg" role="radiogroup" aria-label="고르는 방법"><button type="button" role="radio" data-w="tap">톡 눌러 고르기</button><button type="button" role="radio" data-w="box">네모로 감싸기</button></div>
       <div class="stage"><canvas></canvas></div>
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="${n - 1}" aria-label="장면"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
-      <canvas class="tl" width="${n}" height="1" aria-hidden="true"></canvas><p class="now" style="min-height:22px;margin-top:6px;color:#fff;font-weight:600"></p>
+      <canvas class="tline" width="${n}" height="1" aria-hidden="true"></canvas><p class="now" style="min-height:22px;margin-top:6px;color:#fff;font-weight:600"></p>
       <p class="st" aria-live="polite" style="min-height:22px;margin-top:2px"></p>
       <button class="gh only" type="button" style="display:none">뼈대선이 틀려요 · 네모만 쓰기</button><button class="gh del" type="button" style="display:none"><i class="fa-solid fa-eraser" style="margin-right:7px"></i>이 장면에 찍은 것 지우기</button>
       <div class="mk" style="display:none"><p>찍은 장면 <span>(누르면 그 장면으로 가요)</span></p><div class="chips"></div></div>
@@ -611,7 +679,7 @@
     const now = () => {
       const el = $('.now'), any = marks().length; if (!el) return;
       el.textContent = !any ? (old ? '점선은 지난번에 따라간 선이에요.' : '') : A[cur] ? (full ? '이 장면은 직접 골랐어요.' : `고른 사람을 따라가는 중 ${Math.round(prog * 100)}%`) : P[cur] ? (full ? '앱이 따라간 장면이에요.' : `앱이 따라간 장면이에요. 나머지를 따라가는 중 ${Math.round(prog * 100)}%`) : full ? '이 장면은 놓쳤어요. 본인을 고르면 여기서부터 다시 따라가요.' : old ? '점선은 지난번에 따라간 선이에요.' : `아직 따라가는 중이에요 ${Math.round(prog * 100)}%`;
-      const c = $('.tl').getContext('2d'); c.clearRect(0, 0, n, 1); for (let i = 0; i < n; i++) { c.fillStyle = A[i] ? '#F8BE34' : P[i] ? '#5EE0B5' : full ? '#E5735F' : 'rgba(255,255,255,.15)'; c.fillRect(i, 0, 1, 1); }
+      const c = $('.tline').getContext('2d'); c.clearRect(0, 0, n, 1); for (let i = 0; i < n; i++) { c.fillStyle = A[i] ? '#F8BE34' : P[i] ? '#5EE0B5' : full ? '#E5735F' : 'rgba(255,255,255,.15)'; c.fillRect(i, 0, 1, 1); }
     };
     const paint = () => { if (!shown) return; const a = A[cur], k = scale(); x.drawImage(shown, 0, 0, cv.width, cv.height); if (crowd && cur === 0 && !a) crowd.forEach(p => drawBones(x, p.pts, true, null, k)); if (a?.pts) drawBones(x, a.pts, true, null, k); else if (!a && P[cur]?.pts) drawBones(x, P[cur].pts, true, null, k); else if (!a && old) drawBones(x, base.T.pts[cur], false, null, k); now(); if (a?.box) rect(a.box); if (drag) rect(drag, true); };
     const draw = async () => { const my = ++tok; sl.value = cur; ui(); const img = await pic(shots, cur); if (my !== tok || !alive()) return; shown?.close?.(); shown = img; shownAt = cur; paint(); };
@@ -691,6 +759,8 @@
       bd.innerHTML = `<h2>본인을 ${Math.round(seen * 100)}% 장면에서만 찾았어요</h2><p>'네모로 감싸기'로 서너 장면을 더 표시하면 이어질 수 있어요. 그래도 안 되면 간단분석을 쓰거나, 옆에서 온몸이 나오게 다시 찍어 주세요.</p><button class="go" type="button">몇 장면 더 표시하기</button><button class="gh" type="button">닫기</button>`;
       bd.querySelector('.gh').onclick = close; return new Promise((res, rej) => { bd.querySelector('.go').onclick = () => person(o, mo, bd, lm, shots, base, anchors, alive, null, mode).then(res, rej); });
     }
+    root._busy = true; await addFlight(o, shots, base, T, bd, alive); if (!alive()) return; root._busy = false;
+    if (base.kept?.hit == null && T.fl?.hit != null && Math.abs(T.fl.hit - base.hit) * T.dt <= 0.2) base.hit = T.fl.hit; // 공이 맞은 순간으로 맞춤
     const kept = base.kept ??= { ev: {}, mk: {} }, next = steps(o, mo, bd, shots, base, { lm, anchors }, seen, alive);
     if (mode === 'review') return next.more();
     await quick(o, mo, bd, shots, T, guess(T, o.motion, kept.hit ?? base.hit), seen, alive, next, kept);
@@ -713,10 +783,11 @@
   // 바로 분석: 또렷이 잡힌 순간만 쓰고, 나머지는 묻지 않고 뺌
   async function quick(o, mo, bd, shots, T, g, seen, alive, next, kept) {
     Object.assign(g.ev, kept.ev); for (const k in kept.ev) g.unsure.delete(k); // 본인을 다시 짚어도 앞서 확인한 것은 그대로 씀
-    const m = o.motion, E = {}; for (const k of mo.ev) if (g.ev[k] != null && !g.unsure.has(k)) E[k] = g.ev[k];
+    const m = o.motion, E = {}; if (mo.ev.includes('toss') && g.ev.toss == null && T.fl?.toss != null) g.ev.toss = T.fl.toss;
+    for (const k of mo.ev) if (g.ev[k] != null && !g.unsure.has(k)) E[k] = g.ev[k];
     for (let ok = false; !ok;) { ok = true; const ks = mo.ev.filter(k => E[k] != null); for (let i = 1; i < ks.length; i++) if (E[ks[i]] < E[ks[i - 1]]) { delete E[ks[i] === 'hit' ? ks[i - 1] : ks[i]]; ok = false; break; } }
     const p = await Promise.race([o.prefs, new Promise(r => setTimeout(r, 4000))]); if (!alive()) return;
-    const M = { ball: kept.mk.ball || null, tip: kept.mk.tip || null, hand: null, net: kept.netH ? kept.mk.net || null : null, netH: kept.netH || 0, tall: tallOk(p?.tall) ? p.tall : 0 };
+    const seenBall = (m === 'spike' || m === 'serve') && T.fl?.ball && Math.abs(T.fl.hit - E.hit) * T.dt < 0.05 ? T.fl.ball : null, M = { ball: kept.mk.ball || seenBall, tip: kept.mk.tip || null, hand: null, net: kept.netH ? kept.mk.net || null : null, netH: kept.netH || 0, tall: tallOk(p?.tall) ? p.tall : 0 };
     if (m === 'block') M.tip ||= handOf(T, m, E.hit); else if (m === 'spike' && !M.ball) M.hand = handOf(T, m, E.hit);
     await ask(o, mo, bd, shots, T, E, reachOk(T, E, M), kept.tag || '', seen, alive, next);
   }
@@ -727,6 +798,7 @@
     const m = o.motion, taps = mo.tap || [], isTap = k => taps.includes(k), mk = { ball: null, tip: null, net: [], netH: 0, tall: 0 }, skipped = new Set();
     // kept: 앞서 확인하거나 짚은 것. only: 결과 화면에서 고른 항목에 필요한 것만 묻기
     Object.assign(ev, kept.ev); for (const k in kept.ev) unsure.delete(k); for (const k of taps) if (kept.mk[k]) mk[k] = kept.mk[k];
+    if (T.fl) { if (mo.ev.includes('toss') && ev.toss == null && T.fl.toss != null) ev.toss = T.fl.toss; if (taps.includes('ball') && !mk.ball && T.fl.ball) mk.ball = T.fl.ball; } // 공 궤적으로 찾은 곳을 먼저 보여 줌
     try { mk.netH = +localStorage.getItem('sv_net_h') || 0; } catch { /* 저장 못 읽으면 고르게 함 */ }
     if (mk.net.length === 2 && kept.netH) mk.netH = kept.netH;
     const list = [...mo.ev]; list.splice(list.indexOf('hit') + 1, 0, ...taps);
@@ -866,6 +938,7 @@
     const metrics = measure(T, o.motion, ev, mk), frames = await keyShots(shots, T, o.motion, ev);
     last = { shots, t: T.t };
     const track = { v: 1, w: shots.w, h: shots.h, dt: T.dt, t: T.t.map(t => +t.toFixed(4)), q: T.q, p: T.pts.map(p => p.flatMap(j => [Math.round(j[0]), Math.round(j[1]), Math.round(j[2] * 100)])), ev, ball: mk.ball && mk.ball.map(Math.round), tip: mk.tip && mk.tip.map(Math.round), hand: mk.hand && mk.hand.map(Math.round), net: mk.net && mk.net.map(q => q.map(Math.round)), netH: mk.netH, reach: metrics.reach_cm ? mk.reach : null };
+    if (T.fl) track.fl = { p: T.fl.p.map(p => p ? [Math.round(p[0]), Math.round(p[1]), p[2]] : 0), hit: T.fl.hit, toss: T.fl.toss };
     const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track, redo: o.redo || 0, sig: o.sig ? await o.sig() : null });
     if (!alive()) return; root._busy = false;
     if (!r.ok) {
@@ -907,6 +980,7 @@
         <div class="sub"><b>이렇게 해 보세요</b><p>${esc(f.focus?.how)}</p></div><div class="sub"><b>잘한 점</b><p>${esc((f.good_points || [])[0])}</p></div></div>
       <div class="stage"><canvas></canvas><div class="ld"></div><div class="cap" aria-live="polite"></div></div>
       <div class="ctl"><button class="sq pl" type="button" aria-label="재생"><i class="fa-solid fa-play"></i></button><input type="range" min="0" max="${T.pts.length - 1}" value="0" aria-label="장면"><button class="sq sp" type="button" aria-label="재생 속도">0.25배</button><button class="sq zm" type="button">전체</button></div>
+      ${window.SvBall ? '<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="sq bl" type="button" aria-pressed="false"></button></div>' : ''}
       <div class="chips ec">${keys.map(k => `<button class="chip2" type="button" data-k="${k}">${evName(m, k)}</button>`).join('')}</div>
       ${m === 'spike' || m === 'block' ? '<p style="margin-top:6px;font-size:13px">골반 높이 변화</p><canvas class="graph" height="180"></canvas>' : ''}
       ${d.compare ? `<div class="cmp">${esc(d.compare)}</div>` : ''}
@@ -933,6 +1007,9 @@
     const H = body(T), arm = m === 'spike' || m === 'serve' ? hitArm(T, ev.hit) : null, views = viewOf(T, shots.w, shots.h), n = T.pts.length;
     let zoom = H * 2.3 < shots.h * 0.9, cur = 0, playing = false, tok = 0; const speeds = [0.25, 0.5, 1]; let si = 0;
     const size = () => { const [, , w, h] = zoom ? views[0] : [0, 0, shots.w, shots.h], z = Math.min(2.5, 900 / Math.max(w, h)); cv.width = Math.round(w * z); cv.height = Math.round(h * z); zm.textContent = zoom ? '전체' : '확대'; };
+    const bl = bd.querySelector('.bl'); let fl = d.track.fl?.p?.length === n ? d.track.fl.p : null, ball = !!bl && ballOn.get();
+    const wide = () => { if (ball && fl && zoom && m !== 'spike' && m !== 'block' && fl.some((p, i) => p && (p[0] < views[i][0] || p[1] < views[i][1] || p[0] > views[i][0] + views[i][2]))) zoom = false; }; // 토스와 리시브는 공이 화면 밖으로 나가면 전체로 보여 줌
+    const blSay = t => { if (bl) { bl.textContent = t || `공 궤적 ${ball && fl ? '끄기' : '켜기'}`; bl.setAttribute('aria-pressed', String(ball && !!fl)); } };
     const at = i => keys.find(k => ev[k] === i);
     const seenJ = (i, js) => T.q[i] && js.every(k => T.pts[i][k][2] >= 0.5);
     async function draw(i) {
@@ -941,9 +1018,10 @@
       const [vx, vy, vw, vh] = zoom ? views[i] : [0, 0, shots.w, shots.h], z = cv.width / vw, k = vw / 400, p = T.pts[i], e = at(i);
       x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height); x.setTransform(z, 0, 0, z, -vx * z, -vy * z); x.drawImage(img, 0, 0, shots.w, shots.h); img.close?.();
       if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { const q = T.pts[j][J.wr[arm]], b4 = T.pts[Math.max(0, j - 1)][J.wr[arm]]; if (!T.q[j] || q[2] < 0.5 || dist(q, b4) > H * 0.3) { on = false; continue; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
+      if (ball && fl) drawFlight(x, fl, i, k);
       drawBones(x, p, T.q[i], arm, k);
       const an = (js) => { if (seenJ(i, js)) drawAngle(x, ...js.map(q => p[q]), k, Math.round(angle(...js.map(q => p[q]))) + '°'); };
-      if (e === 'hit') drawMarks(x, m, d.track, k);
+      if (e === 'hit') drawMarks(x, m, ball && fl && fl[i] && m !== 'block' && !d.track.reach ? { ...d.track, ball: null, hand: null } : d.track, k);
       if (e === 'hit') { const a = arm ?? (p[5][2] + p[3][2] >= p[6][2] + p[4][2] ? 0 : 1); an([J.sh[a], J.el[a], J.wr[a]]); if (arm == null && m !== 'block') an([J.hip[a], J.kn[a], J.an[a]]); }
       if (e === 'land' || e === 'ready') { const a = p[9][2] + p[11][2] >= p[10][2] + p[12][2] ? 0 : 1; an([J.hip[a], J.kn[a], J.an[a]]); }
       if (e === 'cock' && arm != null) an([J.sh[arm], J.el[arm], J.wr[arm]]);
@@ -982,7 +1060,13 @@
     pl.onclick = play; sp.onclick = () => { si = (si + 1) % 3; sp.textContent = speeds[si] + '배'; }; zm.onclick = () => { zoom = !zoom; size(); draw(cur); };
     sl.oninput = () => { playing = false; icon(); cur = +sl.value; draw(cur); };
     bd.querySelectorAll('.ec button').forEach(b => b.onclick = () => { playing = false; icon(); cur = ev[b.dataset.k]; draw(cur); });
-    size(); cur = ev.hit; draw(cur);
+    if (bl) bl.onclick = async () => {
+      if (fl) { ball = !ball; ballOn.set(ball); wide(); size(); blSay(); return draw(cur); }
+      bl.disabled = true; blSay('공을 찾는 중 0%'); // 예전 기록이거나 못 찾았던 영상이면 눌렀을 때 찾음
+      try { const A = await ballLook(shots, T.t, T.dt, v => blSay(`공을 찾는 중 ${Math.round(v * 100)}%`), () => my === live); if (my !== live) return; const got = A?.length ? flight(T, A, m, ev.hit, shots) : null; if (got) { fl = got.p; ball = true; ballOn.set(true); wide(); size(); draw(cur); blSay(); bl.disabled = false; } else blSay('공을 찾지 못했어요'); }
+      catch (e) { console.error(e); if (my === live) { blSay('다시 눌러 공 찾기'); bl.disabled = false; } }
+    };
+    blSay(); wide(); size(); cur = ev.hit; draw(cur);
   }
 
   /* ---------- 성장 기록에서 다시 보기 ---------- */
