@@ -142,8 +142,8 @@ async function usedToday(me: Me) {
   return data || { used: 0, calls: 0 };
 }
 // 한 번 쓰기: 되면 { left, undo, done }, 안 되면 안내 글
-async function spend(me: Me, sig: Sig | null) {
-  const { limit, cap } = limits(me), day = today(), same = await seenBefore(me, sig);
+async function spend(me: Me, sig: Sig | null, again = false) { // again: 이미 분석한 기록을 이어서 볼 때
+  const { limit, cap } = limits(me), day = today(), seen = await seenBefore(me, sig), same = seen || again;
   const { data: used, error } = await db.rpc("sv_motion_use", { p_trainee: me.id, p_date: day, p_limit: limit, p_cap: cap, p_same: same });
   if (error) { console.error("횟수 기록 실패", error.message); return { stop: fail("잠시 후 다시 해 주세요.", 500) }; }
   if (used == null) {
@@ -153,7 +153,7 @@ async function spend(me: Me, sig: Sig | null) {
   return {
     left: Math.max(0, limit - used), same,
     undo: async () => { await db.rpc("sv_motion_unuse", { p_trainee: me.id, p_date: day, p_same: same }); },
-    done: async () => { if (sig && !same) await db.from("sv_motion_videos").insert({ trainee_id: me.id, sha: sig.sha || null, dur: sig.dur || null, look: sig.look || null }); },
+    done: async () => { if (sig && !seen) await db.from("sv_motion_videos").insert({ trainee_id: me.id, sha: sig.sha || null, dur: sig.dur || null, look: sig.look || null }); },
   };
 }
 async function quota(me: Me, b: any) {
@@ -224,7 +224,8 @@ async function analyze(me: Me, b: any) {
   if (!track || !Array.isArray(track.t) || !Array.isArray(track.p) || JSON.stringify(track).length > 400000) return fail("움직임 기록이 올바르지 않아요. 다시 시도해 주세요.");
   if (!(await aiOpen(me))) return fail("지금은 AI 동작 분석을 쓸 수 없는 기간이에요.", 403);
 
-  const u = await spend(me, cleanSig(b.sig));
+  const { data: before } = Number(b.redo) ? await db.from("sv_motion").select("id").eq("id", Number(b.redo)).eq("trainee_id", me.id).eq("motion", b.motion).maybeSingle() : { data: null };
+  const u = await spend(me, cleanSig(b.sig), !!before);
   if (u.stop) return u.stop;
 
   const metrics = cleanMetrics(b.metrics), facts = describe(b.motion, metrics);
@@ -305,7 +306,7 @@ async function get(me: Me, b: any) {
   const { data: r } = await db.from("sv_motion").select("*").eq("record_id", Number(b.record_id) || 0).eq("trainee_id", me.id).maybeSingle();
   if (!r) return fail("움직임 기록을 찾을 수 없어요.", 404);
   const { data: p } = await db.from("sv_motion").select("metrics").eq("trainee_id", me.id).eq("motion", r.motion).not("record_id", "is", null).lt("created_at", r.created_at).order("created_at", { ascending: false }).limit(1);
-  return json({ ok: true, data: { motion: r.motion, metrics: r.metrics, feedback: r.feedback, track: r.track, prev: p?.[0] ? { metrics: p[0].metrics } : null } });
+  return json({ ok: true, data: { id: r.id, motion: r.motion, toss_tag: r.toss_tag, metrics: r.metrics, feedback: r.feedback, track: r.track, prev: p?.[0] ? { metrics: p[0].metrics } : null } });
 }
 
 // AI 모델을 쓸 수 있는지 확인 (글을 만들지 않아 비용 없음)

@@ -140,12 +140,11 @@
   /* ---------- 사람 따라가기 ---------- */
   const work = document.createElement('canvas'); work.width = work.height = 448;
   const wx = work.getContext('2d', { willReadFrequently: true });
-  function detectIn(lm, img, cx, cy, side) {
+  function detectIn(lm, img, cx, cy, side, given) { // given: 저장된 뼈대에서 크기와 옷 색만 다시 구할 때
     const W = work.width; wx.fillStyle = '#777'; wx.fillRect(0, 0, W, W);
     const x0 = cx - side / 2, y0 = cy - side / 2;
     wx.drawImage(img, x0, y0, side, side, 0, 0, W, W);
-    return (lm.detect(work).landmarks || []).map(p => {
-      const pts = KEEP.map(i => [x0 + p[i].x * side, y0 + p[i].y * side, p[i].visibility ?? 1]);
+    return (lm ? (lm.detect(work).landmarks || []).map(p => KEEP.map(i => [x0 + p[i].x * side, y0 + p[i].y * side, p[i].visibility ?? 1])) : [given]).map(pts => {
       const hip = mid(pts[7], pts[8]), sh = mid(pts[1], pts[2]);
       const ys = pts.map(q => q[1]), h = Math.max(...ys) - Math.min(...ys);
       const len = dist(sh, hip) + (dist(pts[7], pts[9]) + dist(pts[8], pts[10])) / 2 + (dist(pts[9], pts[11]) + dist(pts[10], pts[12])) / 2;
@@ -329,6 +328,7 @@
     }
     return null;
   }
+  const nearSeen = (T, i) => { const r = Math.floor(0.051 / T.dt); for (let d = 0; d <= r; d++) if (T.q[i - d] || T.q[i + d]) return true; return false; }; // 그 장면이나 0.05초 안에 몸이 보였는지 (어깨 위치는 그 사이 거의 같음)
   function measure(T, m, ev, mk) {
     const ball = mk.ball;
     const M = {}, H = body(T), hit = ev.hit, dir = facing(T, hit, m), t = k => T.t[ev[k]], f = s => Math.round(s / T.dt);
@@ -342,7 +342,7 @@
     if (m === 'spike' || m === 'serve') {
       put('hit_elbow', elb(hit, arm));
       if (ev.cock != null && ok(ev.cock, [J.sh[arm], J.wr[arm]])) { const p = T.pts[ev.cock]; put('arm_back', (p[J.sh[arm]][0] - p[J.wr[arm]][0]) * dir / H); }
-      if (ball && T.q[hit]) put('ball_front', (ball[0] - shOf(T.pts[hit])[0]) * dir / H);
+      if (ball && nearSeen(T, hit)) put('ball_front', (ball[0] - shOf(T.pts[hit])[0]) * dir / H);
     } else put('hit_elbow', avg([elb(hit, 0), elb(hit, 1)]));
     if (ev.takeoff != null && ev.land != null) {
       const air = t('land') - t('takeoff');
@@ -494,7 +494,7 @@
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="${n - 1}" aria-label="장면"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
       <p class="st" aria-live="polite" style="min-height:22px;margin-top:6px"></p><button class="go" type="button" disabled>${again ? '다시 따라가기' : '이 사람으로 분석하기'}</button>${back ? '<button class="gh" type="button">그냥 돌아가기</button>' : ''}`;
     const cv = bd.querySelector('canvas'), x = cv.getContext('2d'), sl = bd.querySelector('input'), st = bd.querySelector('.st'), go = bd.querySelector('.go');
-    cv.width = shots.w; cv.height = shots.h; const A = again ? { ...anchors } : {}; let cur = again ? gapOf(base.T.q) ?? base.hit : 0, tok = 0, touched = false, crowd = null;
+    cv.width = shots.w; cv.height = shots.h; const A = again ? { ...anchors } : {}; const hitAt = base.kept?.hit ?? base.hit; let cur = again ? (base.T.q[hitAt] ? gapOf(base.T.q) ?? hitAt : hitAt) : 0, tok = 0, touched = false, crowd = null;
     const draw = async () => {
       const my = ++tok, img = await bmp(shots.blobs[cur]); if (my !== tok || !alive()) return;
       x.drawImage(img, 0, 0); if (crowd && cur === 0 && !A[0]) crowd.forEach(p => drawBones(x, p.pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width))); if (A[cur]) drawBones(x, A[cur].pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); else if (again) drawBones(x, base.T.pts[cur], false, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); sl.value = cur;
@@ -528,17 +528,24 @@
     const T = { t: base.t, dt: base.dt, ...clean(raw) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; base.T = T;
     if (seen < 0.35) return errorView(bd, '사람이 가려지거나 너무 작아서 움직임을 따라가지 못했어요. 옆에서, 온몸이 나오게, 다른 사람과 겹치지 않게 찍은 영상으로 해 보세요.', () => open(o));
-    // 바로 분석(기본)과 핵심 순간 확인(더 정확하게). 어느 화면에서든 본인을 다시 짚을 수 있음
-    const repick = md => () => { const keep = [...bd.childNodes]; root.scrollTop = 0; person(o, mo, bd, lm, shots, base, anchors, alive, () => bd.replaceChildren(...keep), md).catch(e => { console.error(e); errorView(bd, '분석 중 문제가 생겼어요.', () => open(o)); }); };
-    const kept = base.kept ??= { ev: {}, mk: {} }, g = guess(T, o.motion, kept.hit ?? base.hit), next = { fix: repick('quick') };
-    const more = (only, focus) => {
+    const kept = base.kept ??= { ev: {}, mk: {} }, next = steps(o, mo, bd, shots, base, { lm, anchors }, seen, alive);
+    if (mode === 'review') return next.more();
+    await quick(o, mo, bd, shots, T, guess(T, o.motion, kept.hit ?? base.hit), seen, alive, next, kept);
+  }
+  // 결과 화면에서 이어 할 수 있는 일: 위치 지정하기, 본인 다시 짚기. ctx.ready 는 성장 기록에서 열었을 때 분석 도구를 그때 준비함
+  function steps(o, mo, bd, shots, base, ctx, seen, alive) {
+    const T = base.T, kept = base.kept, bad = e => { console.error(e); if (alive()) errorView(bd, '분석 중 문제가 생겼어요. 인터넷 연결을 확인하고 다시 해 보세요.'); };
+    const repick = md => async () => {
+      const keep = [...bd.childNodes], y = root.scrollTop; root.scrollTop = 0;
+      try { if (ctx.ready) { await ctx.ready(); ctx.ready = null; } if (!alive()) return; await person(o, mo, bd, ctx.lm, shots, base, ctx.anchors, alive, () => { bd.replaceChildren(...keep); root.scrollTop = y; }, md); } catch (e) { bad(e); }
+    };
+    const next = { fix: repick('quick') }, more = (only, focus) => {
       const h = guess(T, o.motion, kept.hit ?? base.hit), keep = [...bd.childNodes], y = root.scrollTop; root.scrollTop = 0;
       next.back = () => { bd.replaceChildren(...keep); root.scrollTop = y; };
       review(o, mo, bd, shots, T, h.ev, h.unsure, seen, alive, repick('review'), next, kept, only, focus);
     };
     next.more = () => more(); next.item = (k, only) => more(only, k);
-    if (mode === 'review') return more();
-    await quick(o, mo, bd, shots, T, g, seen, alive, next, kept);
+    return next;
   }
   // 바로 분석: 또렷이 잡힌 순간만 쓰고, 나머지는 묻지 않고 뺌
   async function quick(o, mo, bd, shots, T, g, seen, alive, next, kept) {
@@ -546,7 +553,7 @@
     const m = o.motion, E = {}; for (const k of mo.ev) if (g.ev[k] != null && !g.unsure.has(k)) E[k] = g.ev[k];
     for (let ok = false; !ok;) { ok = true; const ks = mo.ev.filter(k => E[k] != null); for (let i = 1; i < ks.length; i++) if (E[ks[i]] < E[ks[i - 1]]) { delete E[ks[i] === 'hit' ? ks[i - 1] : ks[i]]; ok = false; break; } }
     const p = await Promise.race([o.prefs, new Promise(r => setTimeout(r, 4000))]); if (!alive()) return;
-    const M = { ball: kept.mk.ball || null, tip: kept.mk.tip || null, hand: null, net: null, netH: 0, tall: tallOk(p?.tall) ? p.tall : 0 };
+    const M = { ball: kept.mk.ball || null, tip: kept.mk.tip || null, hand: null, net: kept.netH ? kept.mk.net || null : null, netH: kept.netH || 0, tall: tallOk(p?.tall) ? p.tall : 0 };
     if (m === 'block') M.tip ||= handOf(T, m, E.hit); else if (m === 'spike' && !M.ball) M.hand = handOf(T, m, E.hit);
     await ask(o, mo, bd, shots, T, E, reachOk(T, E, M), kept.tag || '', seen, alive, next);
   }
@@ -558,6 +565,7 @@
     // kept: 앞서 확인하거나 짚은 것. only: 결과 화면에서 고른 항목에 필요한 것만 묻기
     Object.assign(ev, kept.ev); for (const k in kept.ev) unsure.delete(k); for (const k of taps) if (kept.mk[k]) mk[k] = kept.mk[k];
     try { mk.netH = +localStorage.getItem('sv_net_h') || 0; } catch { /* 저장 못 읽으면 고르게 함 */ }
+    if (mk.net.length === 2 && kept.netH) mk.netH = kept.netH;
     const list = [...mo.ev]; list.splice(list.indexOf('hit') + 1, 0, ...taps);
     const todo = new Set([...unsure, ...taps.filter(k => !kept.mk[k])]); if (mo.ev.includes('toss') && kept.ev.toss == null) todo.add('toss');
     if (only) { for (const k of todo) if (!only.includes(k)) { todo.delete(k); skipped.add(k); } only.forEach(k => todo.add(k)); }
@@ -644,7 +652,7 @@
       if (!M.net && !M.tall && !(tallOn && skipped.has('net'))) M.tall = mk.tall;
       if (m === 'spike' && !M.ball) M.hand = handOf(T, m, E.hit); if (m === 'block' && !M.tip) M.tip = skipped.has('tip') ? null : handOf(T, m, E.hit);
       reachOk(T, E, M);
-      for (const k in E) if (k !== 'hit') kept.ev[k] = E[k]; for (const k of taps) kept.mk[k] = M[k] || null; kept.tag = tossTag; kept.auto = autoFloor; kept.hit = E.hit;
+      for (const k in E) if (k !== 'hit') kept.ev[k] = E[k]; for (const k of taps) kept.mk[k] = M[k] || null; kept.tag = tossTag; if (M.net) kept.netH = M.netH; kept.auto = autoFloor; kept.hit = E.hit;
       o.focus = focus || ''; ask(o, mo, bd, shots, T, E, M, tossTag, seen, alive, nextStep);
     };
     all.onclick = send;
@@ -679,6 +687,15 @@
     }
     return out;
   }
+  function tallHook(o, bd, shots, T, ev, mk, data, id, alive) { // 키만 있으면 높이를 잴 수 있는 결과인지, 적으면 그 자리에서 더하기
+    const track = data.track;
+    data.needTall = (o.motion === 'spike' || o.motion === 'block') && !mk.tall && !data.metrics.reach_cm && !!(mk.tip || mk.ball || mk.hand) && groundOf(T, ev.takeoff) != null;
+    data.setTall = async v => {
+      mk.tall = v; reachOk(T, ev, mk); Object.assign(data, { metrics: measure(T, o.motion, ev, mk), needTall: false, odd: mk.odd, noTall: !mk.reach && !mk.odd }); track.reach = data.metrics.reach_cm ? mk.reach : null;
+      const w = await motionApi('prefs', { tall: v, id, reach: track.reach }); if (!alive()) return; if (w.ok) o.prefs = Promise.resolve(w); else if (window.showToast) showToast('⚠️ 키를 계정에 저장하지 못했어요');
+      const y = root.scrollTop; result(bd, data, shots, true); root.scrollTop = y;
+    };
+  }
   async function ask(o, mo, bd, shots, T, ev, mk, tossTag, seen, alive, next) {
     const html = [...bd.childNodes]; root._busy = true; // 실패하면 같은 내용으로 다시 부를 수 있음
     const box = document.createElement('div'); bd.replaceChildren(box);
@@ -692,12 +709,7 @@
       box.querySelector('.go').onclick = () => { bd.replaceChildren(...html); ask(o, mo, bd, shots, T, ev, mk, tossTag, seen, alive, next); }; const back = box.querySelector('.gh'); if (o.redo || html.some(q => q.classList?.contains('chips'))) back.onclick = () => bd.replaceChildren(...html); else { back.textContent = '닫기'; back.onclick = close; } return;
     }
     const data = { motion: o.motion, metrics, track, odd: !!mk.odd, feedback: r.feedback, prev: r.prev, compare: r.compare, left: r.left };
-    data.next = next; data.needTall = (o.motion === 'spike' || o.motion === 'block') && !mk.tall && !metrics.reach_cm && !!(mk.tip || mk.ball || mk.hand) && groundOf(T, ev.takeoff) != null;
-    data.setTall = async v => { // 결과 화면에서 키를 적으면 그 자리에서 높이를 더함
-      mk.tall = v; reachOk(T, ev, mk); Object.assign(data, { metrics: measure(T, o.motion, ev, mk), needTall: false, odd: mk.odd, noTall: !mk.reach && !mk.odd }); track.reach = data.metrics.reach_cm ? mk.reach : null;
-      const w = await motionApi('prefs', { tall: v, id: r.id, reach: track.reach }); if (!alive()) return; if (w.ok) o.prefs = Promise.resolve(w); else if (window.showToast) showToast('⚠️ 키를 계정에 저장하지 못했어요');
-      const y = root.scrollTop; result(bd, data, shots, true); root.scrollTop = y;
-    };
+    data.next = next; tallHook(o, bd, shots, T, ev, mk, data, r.id, alive);
     result(bd, data, shots, true); root.scrollTop = 0;
     const hit = o.focus && bd.querySelector(`[data-m="${o.focus}"]`); o.focus = ''; if (hit) { const dt = hit.closest('details'); if (dt) dt.open = true; hit.classList.add('new'); setTimeout(() => hit.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80); } // 방금 표시한 항목을 바로 보여 줌
     const redo = !!o.redo; if (r.id) o.redo = r.id;
@@ -711,8 +723,8 @@
   function missing(m, d, T) {
     const ev = d.track.ev, tr = d.track, M = d.metrics, out = [], no = k => M[k] == null, has = k => TILES[m].includes(k), lack = ks => ks.filter(k => ev[k] == null), jump = lack(['takeoff', 'land']);
     if (has('reach_cm') && no('reach_cm')) out.push(['reach_cm', m === 'block' ? '블로킹 손끝 높이' : '타점 높이', `${m === 'block' ? (tr.tip ? '' : '손끝과 ') : tr.ball || tr.hand ? '' : '공과 '}네트 위끝을 누르면 몇 cm인지 나와요.`, [...(m === 'block' ? (tr.tip ? [] : ['tip']) : tr.ball || tr.hand ? [] : ['ball']), 'net']]);
-    if (has('toss_start') && no('toss_start')) out.push(['toss_start', '출발 타이밍', '토스가 손을 떠난 순간을 표시하면, 몇 초 뒤에 출발했는지 나와요.', ['toss', ...lack(['start'])]]);
-    if (has('ball_front') && no('ball_front')) out.push(['ball_front', '공 위치', '때리는 순간의 공을 누르면, 공을 몸 앞에 두고 쳤는지 나와요.', T.q[ev.hit] ? ['ball'] : null]);
+    if (has('toss_start') && no('toss_start')) out.push(['toss_start', '출발 타이밍', '토스가 손을 떠난 순간을 지정하면, 몇 초 뒤에 출발했는지 나와요.', ['toss', ...lack(['start'])]]);
+    if (has('ball_front') && no('ball_front')) out.push(['ball_front', '공 위치', '때리는 순간의 공을 누르면, 공을 몸 앞에 두고 쳤는지 나와요.', nearSeen(T, ev.hit) ? ['ball'] : null]);
     const pk = has('peak_diff') && no('peak_diff'), air = has('airtime') && no('airtime') && m !== 'serve', js = jump.length ? jump : ['takeoff', 'land'];
     if (pk && air) out.push(['peak_diff', '점프 타이밍과 점프 높이', '발이 떨어진 순간과 닿은 순간을 맞추면, 최고점에서 쳤는지와 체공 시간도 나와요.', js]);
     else if (pk) out.push(['peak_diff', '점프 타이밍', '발이 떨어진 순간과 닿은 순간을 맞추면, 최고점에서 쳤는지 나와요.', js]);
@@ -736,14 +748,14 @@
       ${d.compare ? `<div class="cmp">${esc(d.compare)}</div>` : ''}
       ${d.odd ? `<div class="cmp">${m === 'block' ? '손끝' : '타점'} 높이는 믿기 어려운 값이 나와서 뺐어요. 휴대폰을 고정하고, 본인 바로 옆 네트와 발이 보이게 찍으면 잴 수 있어요.</div>` : ''}
       <div class="nums">${shown.slice(0, shown[0] === 'reach_cm' ? 5 : 4).map(tile).join('')}</div>
-      ${lost.length ? `<div class="mis"><h3>${can.length ? '더 볼 수 있는 항목' : '이번에 안 나온 항목'}</h3>${can.length ? `<p>${d.next ? '바로 분석에서는 빠졌지만, 화면에 한두 군데만 표시하면 나와요. 횟수는 줄지 않아요.' : '이 영상을 다시 올려 분석하고 표시하면 나와요. 같은 영상은 횟수가 줄지 않아요.'}</p>` : ''}
-        ${can.map(([k, n, how]) => `<div class="mi"><div><b>${n}</b><p>${how}${k === 'reach_cm' && d.needTall ? ' 키를 한 번 적어 두면 누르지 않아도 돼요.' : ''}</p>${k === 'reach_cm' && d.needTall ? '<label class="tlb">내 키 <input class="ht" type="number" inputmode="numeric" min="130" max="220" aria-label="내 키"> cm <button class="sq hs" type="button">저장</button></label><p class="hm"></p>' : ''}</div>${d.next ? `<button class="sq it" type="button" data-i="${k}" aria-label="${n} 표시하고 보기">표시하고<br>보기</button>` : ''}</div>`).join('')}
-        ${cant.length ? `<p class="mx">${cant.map(q => q[1]).join(', ')}: 그 순간 몸이 가려지거나 흐려서 이 영상으로는 잴 수 없어요.</p>` : ''}</div>` : ''}
+      ${lost.length ? `<div class="mis"><h3>${can.length ? '더 볼 수 있는 항목' : '이번에 안 나온 항목'}</h3>${can.length ? `<p>${d.next ? '화면에서 위치를 한두 군데만 지정하면 바로 나와요. 횟수는 줄지 않아요.' : '이 영상을 다시 올려 분석하면 위치를 지정할 수 있어요. 같은 영상은 횟수가 줄지 않아요.'}</p>` : ''}
+        ${can.map(([k, n, how]) => `<div class="mi"><div><b>${n}</b><p>${how}${k === 'reach_cm' && d.needTall ? ' 키를 한 번 적어 두면 누르지 않아도 돼요.' : ''}</p>${k === 'reach_cm' && d.needTall ? '<label class="tlb">내 키 <input class="ht" type="number" inputmode="numeric" min="130" max="220" aria-label="내 키"> cm <button class="sq hs" type="button">저장</button></label><p class="hm"></p>' : ''}</div>${d.next ? `<button class="sq it" type="button" data-i="${k}" aria-label="${n} 위치 지정하기">위치<br>지정하기</button>` : ''}</div>`).join('')}
+        ${cant.length ? `<p class="mx">${cant.map(q => q[1]).join(', ')}: 그 순간 몸이 가려지거나 흐려서 재지 못했어요.${d.next ? " 아래 '본인 다시 짚기'에서 그 장면의 본인을 누르면 나올 수도 있어요." : ''}</p>` : ''}</div>` : ''}
       ${d.noTall ? '<div class="cmp">키를 저장했어요. 이 영상은 손이나 뛰는 발이 또렷하지 않아 높이를 재지 못했어요. 다음 분석부터 자동으로 재요.</div>' : ''}
       <details><summary>더 보기</summary>${shown.length > (shown[0] === 'reach_cm' ? 5 : 4) ? `<div class="nums">${shown.slice(shown[0] === 'reach_cm' ? 5 : 4).map(tile).join('')}</div>` : ''}
         ${(f.good_points || [])[1] ? `<h3>잘한 점 하나 더</h3><ul><li>${esc(f.good_points[1])}</li></ul>` : ''}${(f.improve_points || []).length > 1 ? `<h3>그다음에 볼 점</h3><ul>${f.improve_points.slice(1).map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
         ${(f.practice_tips || []).length > 1 ? `<h3>연습 방법</h3><ul>${f.practice_tips.slice(1).map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}${f.comment ? `<h3>AI 코치 한마디</h3><p>${esc(f.comment)}</p>` : ''}</details>
-      ${d.next ? `<div class="mor">${can.length > 1 ? '<button class="gh nx" type="button">한꺼번에 표시하고 다시 분석</button>' : '<button class="gh nx" type="button">핵심 순간이 어긋났으면 고치기</button>'}<button class="gh rp" type="button">뼈대선이 다른 사람을 따라갔어요</button></div>` : ''}
+      ${d.next ? `<div class="mor">${can.length > 1 ? '<button class="gh nx" type="button">한꺼번에 위치 지정하기</button>' : '<button class="gh nx" type="button">핵심 순간이 어긋났으면 고치기</button>'}<button class="gh rp" type="button">본인 다시 짚기</button><p style="margin-top:6px;font-size:13px">뼈대선이 다른 사람을 따라갔거나 몸을 놓쳤을 때 눌러요.</p></div>` : ''}
       <p class="note">카메라 한 대로 잰 추정치예요. 촬영 각도에 따라 달라질 수 있어요.${d.metrics.reach_cm ? ' 높이는 10~15cm쯤 차이 날 수 있어요.' : ''}${d.track.reach && m === 'spike' && !d.track.ball ? ' 타점은 공 대신 손 위치로 어림했어요.' : ''}${d.track.reach?.by === 'tall' && d.track.reach.tall ? ` 높이는 네트 대신 저장된 키 ${d.track.reach.tall}cm로 쟀어요.` : ''}${d.left != null ? ` 오늘 새 영상을 ${d.left}번 더 분석할 수 있어요. 같은 영상은 횟수가 줄지 않아요.` : ''}</p>
       ${fresh ? '<a class="go" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="index.html#diary">배구일기 쓰러 가기</a>' : ''}<button class="gh cl" type="button">닫기</button>`;
     bd.querySelector('.cl').onclick = close;
@@ -809,15 +821,28 @@
   }
 
   /* ---------- 성장 기록에서 다시 보기 ---------- */
-  async function replay(recordId, getBlob) {
-    const bd = shell('움직임 다시 보기'), my = live, alive = () => my === live;
+  async function replay(recordId, getBlob, o2) {
+    const bd = shell('움직임 다시 보기'); onClose = o2?.onClose || null; const my = live, alive = () => my === live;
     const p = progress(bd, '기록을 불러오는 중이에요', '영상 크기에 따라 조금 걸릴 수 있어요.');
     try {
       const r = await motionApi('get', { record_id: recordId }); if (!alive()) return; if (!r.ok) return errorView(bd, r.message);
-      const v = await openVideo(await getBlob(), root); if (!alive()) return;
-      const shots = await grab(v, r.data.track.t, p, alive); if (!shots) return;
-      // 저장할 때와 크기가 다르면 뼈대 좌표 기준으로 맞춤
-      shots.w = r.data.track.w; shots.h = r.data.track.h; result(bd, r.data, shots, false);
+      const d = r.data, k = d.track, mo = MO[d.motion], blob = await getBlob(), v = await openVideo(blob, root, true); if (!alive()) return;
+      const shots = await grab(v, k.t, p, alive); if (!shots) return;
+      const same = Math.abs(shots.w - k.w) < 2 && Math.abs(shots.h - k.h) < 2; shots.w = k.w; shots.h = k.h; // 저장할 때와 크기가 다르면 보기만 함
+      if (same && d.id && o2?.onResult) { // 다시 올리지 않고 여기서 바로 위치를 지정할 수 있게 준비
+        const o = { blob, motion: d.motion, redo: d.id, prefs: loadTall(), sig: o2.sig ? () => o2.sig(blob) : null, onResult: o2.onResult, onClose: o2.onClose }, T = unpack(k), { hit, ...ev } = k.ev, old = !('netH' in k);
+        if (old) for (const q in ev) if (q !== 'toss') delete ev[q]; // 초기 기록에는 확인하지 않은 순간이 섞여 있어 다시 물음
+        const base = { t: k.t, dt: k.dt, hit, T, kept: { ev, mk: { ball: k.ball || null, tip: k.tip || null, net: k.net || null }, tag: d.toss_tag || '', netH: k.netH || 0 } };
+        if (k.netH) try { localStorage.getItem('sv_net_h') || localStorage.setItem('sv_net_h', k.netH); } catch { /* 저장 안 돼도 계속 */ }
+        const ctx = { anchors: {}, ready: async () => {
+          ctx.lm = await progressLoad(bd, loadModel()); let b = -1, bv = -1; T.q.forEach((q, i) => { const c = q ? T.pts[i].reduce((s, j) => s + j[2], 0) : -1; if (c > bv) { bv = c; b = i; } });
+          const h = hipOf(T.pts[b]), img = await bmp(shots.blobs[b]); ctx.anchors[b] = detectIn(null, img, h[0], h[1], body(T) * 1.6, T.pts[b])[0]; // 가장 또렷한 장면을 기준으로 삼음
+        } };
+        d.next = steps(o, mo, bd, shots, base, ctx, T.q.reduce((s, q) => s + q, 0) / T.q.length, alive);
+        const t = await Promise.race([o.prefs, new Promise(q => setTimeout(q, 2500))]); if (!alive()) return;
+        tallHook(o, bd, shots, T, k.ev, { ball: k.ball, tip: k.tip, hand: k.hand || null, net: k.net, netH: k.netH || 0, tall: tallOk(t?.tall) ? t.tall : 0 }, d, d.id, alive);
+      }
+      result(bd, d, shots, false);
     } catch (e) { console.error(e); if (alive()) errorView(bd, '영상을 불러오지 못했어요. 잠시 후 다시 해 보세요.'); }
   }
   async function motionApi(action, body) {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-ver="7">
+<html lang="ko" data-ver="8">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/motion.js?v=7" defer></script>
+<script src="assets/motion.js?v=8" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -2285,9 +2285,17 @@ function buildRecordCard(r) {
     </div>
   `;
 
+  let changed = false;
   wrap.querySelector('[data-role="motion"]')?.addEventListener("click", () => SvMotion.replay(r.id, async () => {
     const res = await fetch(EDGE_URL + "?action=stream&filename=" + encodeURIComponent(r.video_filename));
     if (!res.ok) throw new Error("영상 받기 실패"); return await res.blob();
+  }, {
+    sig: videoSig, onClose: () => { if (changed) loadHistory(); }, // 결과가 바뀌었으면 목록도 새로
+    onResult: (q, frames) => {
+      const f = q.feedback; changed = true; SvMotion.saving = (SvMotion.saving || 0) + 1;
+      replaceRecord(r.id, { good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: q.id }, frames)
+        .catch(e => { console.error(e); showToast("⚠️ 새 결과를 저장하지 못했어요"); }).finally(() => { SvMotion.saving--; if (changed && !document.querySelector(".mz")) loadHistory(); });
+    }
   }));
   wrap.querySelectorAll('img[data-full]').forEach(img => {
     img.addEventListener("click", () => {
