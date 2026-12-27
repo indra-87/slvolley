@@ -439,7 +439,16 @@
       if (base.air) T.fl = flight(T, base.air, o.motion, base.kept?.hit ?? base.hit, shots);
     } catch (e) { console.warn('공 궤적 찾기 안 됨', e); }
   }
-  const ballOn = { get: () => { try { return localStorage.getItem('sv_ball') !== '0'; } catch { return true; } }, set: v => { try { localStorage.setItem('sv_ball', v ? '1' : '0'); } catch { /* 저장 안 돼도 이번에는 바뀜 */ } } };
+  // 공 보기 방법: all 궤적 전체보기, tail 공 잔상 보기, off 끄기 (기기에 기억)
+  const ballView = { get: () => { try { return { 0: 'off', 2: 'tail' }[localStorage.getItem('sv_ball')] || 'all'; } catch { return 'all'; } }, set: v => { try { localStorage.setItem('sv_ball', { off: '0', all: '1', tail: '2' }[v]); } catch { /* 저장 안 돼도 이번에는 바뀜 */ } } };
+  function drawTail(x, P, i, k, len) { // 공이 막 지나온 자리만. 뒤로 갈수록 가늘고 흐려지다 사라짐. 늦게 시작하는 선을 겹쳐 그려 앞쪽이 진해짐
+    x.lineCap = x.lineJoin = 'round'; const N = 9;
+    for (const [c, w0, w1] of [['rgba(6,18,42,.1)', 4, 11], ['rgba(127,227,255,.26)', 1.6, 7]]) for (let q = 0; q < N; q++) {
+      x.beginPath(); let on = false; for (let j = Math.max(0, Math.round(i - len * (1 - q / N))); j <= i; j++) { const p = P[j]; if (!p) { on = false; continue; } on ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); on = true; }
+      x.strokeStyle = c; x.lineWidth = (w0 + (w1 - w0) * q / (N - 1)) * k; x.stroke();
+    }
+    const p = P[i]; if (p) { x.beginPath(); x.arc(p[0], p[1], 9 * k, 0, 7); x.strokeStyle = '#E8FBFF'; x.lineWidth = 2.4 * k; x.stroke(); }
+  }
   function drawFlight(x, P, i, k) { // 지나온 길은 진하게, 앞으로 갈 길은 흐리게
     const line = (a, b, c, w, dash) => { x.beginPath(); let on = false; for (let j = a; j <= b; j++) { const p = P[j]; if (!p) { on = false; continue; } on ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); on = true; } x.setLineDash(dash || []); x.strokeStyle = c; x.lineWidth = w * k; x.stroke(); x.setLineDash([]); };
     x.lineCap = x.lineJoin = 'round'; line(i, P.length - 1, 'rgba(6,18,42,.45)', 5, [5 * k, 7 * k]); line(i, P.length - 1, 'rgba(160,236,255,.9)', 2.4, [5 * k, 7 * k]); line(0, i, 'rgba(6,18,42,.5)', 6); line(0, i, '#7FE3FF', 3);
@@ -583,7 +592,7 @@
   .mz .tlb{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:15px;font-weight:700}.mz .tlb input{width:84px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:#fff;color:#0B2A5E;font-size:16px;font-weight:700;text-align:center}.mz .tb.on{background:#fff;color:#0B2A5E}
   .mz .mor{margin-top:4px}.mz .num.new{border-color:#F8BE34;background:rgba(248,190,52,.14)}
   .mz .mis{border-top:1px solid rgba(255,255,255,.16);margin-top:14px;padding-top:14px}.mz .mis h3{font-size:16px;font-weight:700;margin:0 0 2px}.mz .mi{display:flex;align-items:center;gap:12px;border:1.5px dashed rgba(255,255,255,.28);border-radius:14px;padding:12px 12px 12px 14px;margin-top:8px}.mz .mi>div{flex:1;min-width:0}.mz .mi b{font-size:15.5px}.mz .mi .it{flex:none;height:auto;min-height:48px;padding:6px 12px;line-height:1.3;background:#F8BE34;border-color:#F8BE34;color:#0B2A5E}.mz .mx{margin-top:10px;font-size:13px;color:#9FB0D0}
-  .mz .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:13px;background:rgba(255,255,255,.1);margin-top:12px}.mz .seg button{min-height:42px;border:0;border-radius:10px;background:none;color:#C9D3E8;font-size:14.5px;font-weight:700}.mz .seg [aria-checked=true]{background:#fff;color:#0B2A5E}.mz .mk{margin-top:14px}.mz .mk span{color:#9FB0D0}.mz .mk .chips{margin-top:6px}.mz .clr{color:#FFB4A8;border-color:rgba(255,180,168,.5)}
+  .mz .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:13px;background:rgba(255,255,255,.1);margin-top:12px}.mz .seg button{min-height:42px;border:0;border-radius:10px;background:none;color:#C9D3E8;font-size:14.5px;font-weight:700}.mz .seg.bl{grid-template-columns:1.2fr 1.2fr .8fr}.mz .seg.bl button{font-size:14px;padding:0 4px}.mz .seg button:disabled{opacity:.5}.mz .seg [aria-checked=true]{background:#fff;color:#0B2A5E}.mz .mk{margin-top:14px}.mz .mk span{color:#9FB0D0}.mz .mk .chips{margin-top:6px}.mz .clr{color:#FFB4A8;border-color:rgba(255,180,168,.5)}
   .mz .ld{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:14.5px;font-weight:600;color:#fff}
   .mz .tline{display:block;width:calc(100% - 104px);height:6px;margin:0 52px;border-radius:3px;image-rendering:pixelated}
   .mz .graph{width:100%;display:block;margin-top:6px}.mz button:focus-visible,.mz a:focus-visible,.mz input:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}`;
@@ -1003,7 +1012,7 @@
         <div class="sub"><b>이렇게 해 보세요</b><p>${esc(f.focus?.how)}</p></div><div class="sub"><b>잘한 점</b><p>${esc((f.good_points || [])[0])}</p></div></div>
       <div class="stage"><canvas></canvas><div class="ld"></div><div class="cap" aria-live="polite"></div></div>
       <div class="ctl"><button class="sq pl" type="button" aria-label="재생"><i class="fa-solid fa-play"></i></button><input type="range" min="0" max="${T.pts.length - 1}" value="0" aria-label="장면"><button class="sq sp" type="button" aria-label="재생 속도">0.25배</button><button class="sq zm" type="button">전체</button></div>
-      ${window.SvBall ? '<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="sq bl" type="button" aria-pressed="false"></button></div>' : ''}
+      ${window.SvBall ? '<div class="seg bl" role="radiogroup" aria-label="공 보기"><button type="button" role="radio" data-b="all">궤적 전체보기</button><button type="button" role="radio" data-b="tail">공 잔상 보기</button><button type="button" role="radio" data-b="off">공 끄기</button></div><p class="bs" aria-live="polite" style="font-size:13px;margin-top:6px;display:none"></p>' : ''}
       <div class="chips ec">${keys.map(k => `<button class="chip2" type="button" data-k="${k}">${evName(m, k)}</button>`).join('')}</div>
       ${m === 'spike' || m === 'block' ? '<p style="margin-top:6px;font-size:13px">골반 높이 변화</p><canvas class="graph" height="180"></canvas>' : ''}
       ${d.compare ? `<div class="cmp">${esc(d.compare)}</div>` : ''}
@@ -1030,9 +1039,9 @@
     const H = body(T), arm = m === 'spike' || m === 'serve' ? hitArm(T, ev.hit) : null, views = viewOf(T, shots.w, shots.h), n = T.pts.length;
     let zoom = H * 2.3 < shots.h * 0.9, cur = 0, playing = false, tok = 0; const speeds = [0.25, 0.5, 1]; let si = 0;
     const size = () => { const [, , w, h] = zoom ? views[0] : [0, 0, shots.w, shots.h], z = Math.min(2.5, 900 / Math.max(w, h)); cv.width = Math.round(w * z); cv.height = Math.round(h * z); zm.textContent = zoom ? '전체' : '확대'; };
-    const bl = bd.querySelector('.bl'); let fl = d.track.fl?.p?.length === n ? d.track.fl.p : null, ball = !!bl && ballOn.get();
+    const bl = bd.querySelector('.bl'); let fl = d.track.fl?.p?.length === n ? d.track.fl.p : null, view = bl ? ballView.get() : 'off', ball = view !== 'off';
     const wide = () => { if (ball && fl && zoom && m !== 'spike' && m !== 'block' && fl.some((p, i) => p && (p[0] < views[i][0] || p[1] < views[i][1] || p[0] > views[i][0] + views[i][2]))) zoom = false; }; // 토스와 리시브는 공이 화면 밖으로 나가면 전체로 보여 줌
-    const blSay = t => { if (bl) { bl.textContent = t || `공 궤적 ${ball && fl ? '끄기' : '켜기'}`; bl.setAttribute('aria-pressed', String(ball && !!fl)); } };
+    const blSay = t => { if (!bl) return; const b = bd.querySelector('.bs'); b.textContent = t || ''; b.style.display = t ? '' : 'none'; bl.querySelectorAll('button').forEach(q => q.setAttribute('aria-checked', String(q.dataset.b === (fl ? view : 'off')))); };
     const at = i => keys.find(k => ev[k] === i);
     const seenJ = (i, js) => T.q[i] && js.every(k => T.pts[i][k][2] >= 0.5);
     async function draw(i) {
@@ -1041,7 +1050,7 @@
       const [vx, vy, vw, vh] = zoom ? views[i] : [0, 0, shots.w, shots.h], z = cv.width / vw, k = vw / 400, p = T.pts[i], e = at(i);
       x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height); x.setTransform(z, 0, 0, z, -vx * z, -vy * z); x.drawImage(img, 0, 0, shots.w, shots.h); img.close?.();
       if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { const q = T.pts[j][J.wr[arm]], b4 = T.pts[Math.max(0, j - 1)][J.wr[arm]]; if (!T.q[j] || q[2] < 0.5 || dist(q, b4) > H * 0.3) { on = false; continue; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
-      if (ball && fl) drawFlight(x, fl, i, k);
+      if (ball && fl) view === 'tail' ? drawTail(x, fl, i, k, 0.6 / T.dt) : drawFlight(x, fl, i, k);
       drawBones(x, p, T.q[i], arm, k);
       const an = (js) => { if (seenJ(i, js)) drawAngle(x, ...js.map(q => p[q]), k, Math.round(angle(...js.map(q => p[q]))) + '°'); };
       if (e === 'hit') drawMarks(x, m, ball && fl && fl[i] && m !== 'block' && !d.track.reach ? { ...d.track, ball: null, hand: null } : d.track, k);
@@ -1083,12 +1092,13 @@
     pl.onclick = play; sp.onclick = () => { si = (si + 1) % 3; sp.textContent = speeds[si] + '배'; }; zm.onclick = () => { zoom = !zoom; size(); draw(cur); };
     sl.oninput = () => { playing = false; icon(); cur = +sl.value; draw(cur); };
     bd.querySelectorAll('.ec button').forEach(b => b.onclick = () => { playing = false; icon(); cur = ev[b.dataset.k]; draw(cur); });
-    if (bl) bl.onclick = async () => {
-      if (fl) { ball = !ball; ballOn.set(ball); wide(); size(); blSay(); return draw(cur); }
-      bl.disabled = true; blSay('공을 찾는 중 0%'); // 예전 기록이거나 못 찾았던 영상이면 눌렀을 때 찾음
-      try { const A = await ballLook(shots, T.t, T.dt, v => blSay(`공을 찾는 중 ${Math.round(v * 100)}%`), () => my === live); if (my !== live) return; const got = A ? flight(T, A, m, ev.hit, shots) : null; if (got) { fl = got.p; ball = true; ballOn.set(true); wide(); size(); draw(cur); blSay(); bl.disabled = false; } else blSay('공을 찾지 못했어요'); }
-      catch (e) { console.error(e); if (my === live) { blSay('다시 눌러 공 찾기'); bl.disabled = false; } }
-    };
+    if (bl) bl.querySelectorAll('button').forEach(b => b.onclick = async () => {
+      const set = () => { view = b.dataset.b; ball = view !== 'off'; ballView.set(view); wide(); size(); blSay(); draw(cur); }, hold = v => bl.querySelectorAll('button').forEach(q => q.disabled = v);
+      if (fl) return set(); if (b.dataset.b === 'off') return;
+      hold(true); blSay('공을 찾는 중 0%'); // 예전 기록이거나 못 찾았던 영상이면 눌렀을 때 찾음
+      try { const A = await ballLook(shots, T.t, T.dt, v => blSay(`공을 찾는 중 ${Math.round(v * 100)}%`), () => my === live); if (my !== live) return; const got = A ? flight(T, A, m, ev.hit, shots) : null; if (got) { fl = got.p; hold(false); set(); } else blSay('이 영상에서는 공을 찾지 못했어요.'); }
+      catch (e) { console.error(e); if (my === live) { blSay('공을 찾지 못했어요. 다시 눌러 보세요.'); hold(false); } }
+    });
     blSay(); wide(); size(); cur = ev.hit; draw(cur);
   }
 
