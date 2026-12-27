@@ -412,7 +412,7 @@
   .mz .one{background:#fff;color:#0B2A5E;border-radius:18px;padding:18px;margin-bottom:12px}.mz .one p{color:#0B2A5E;font-size:15px}.mz .one h2{font-family:'Jua',sans-serif;font-weight:400;font-size:23px;margin:10px 0 6px;word-break:keep-all}
   .mz .lv{display:inline-block;border-radius:20px;padding:4px 12px;font-size:13px;font-weight:700}.mz .lv.good{background:#D7F2E3;color:#0F6146}.mz .lv.more{background:#FFF1CC;color:#7A4B00}.mz .lv.practice{background:#EFEBFC;color:#4A35B0}
   .mz .sub{margin-top:12px;padding-top:12px;border-top:1px solid #E3E8F1}.mz .sub b{display:block;font-size:13px;color:#5B6478;margin-bottom:2px}
-  .mz .cap{position:absolute;left:0;right:0;bottom:0;padding:26px 14px 12px;background:linear-gradient(transparent,rgba(4,12,28,.82) 38%);pointer-events:none;opacity:0;transition:opacity .18s}.mz .cap.on{opacity:1}.mz .cap b{color:#F8BE34;font-size:15px}.mz .cap p{color:#fff;font-size:15.5px;font-weight:600;line-height:1.4;word-break:keep-all}
+  .mz .cap{position:absolute;left:8px;right:8px;bottom:8px;padding:7px 11px 8px;border-radius:11px;background:rgba(5,14,33,.66);pointer-events:none;opacity:0;transition:opacity .18s}.mz .cap.up{bottom:auto;top:8px}.mz .cap.on{opacity:1}.mz .cap p{color:#fff;font-size:14.5px;font-weight:600;line-height:1.4;word-break:keep-all;text-wrap:balance}.mz .cap b{color:#F8BE34;margin-right:6px}
   @media (prefers-reduced-motion:reduce){.mz .cap{transition:none}}
   .mz .nums{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0}.mz .num{border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:11px 13px}.mz .num span{display:block;font-size:13px;color:#C9D3E8}.mz .num b{font-size:18px;font-weight:700;word-break:keep-all}.mz .num small{display:block;font-size:12.5px;color:#9FB0D0;margin-top:1px}
   .mz details{border-top:1px solid rgba(255,255,255,.16);margin-top:12px}.mz summary{min-height:48px;display:flex;align-items:center;font-weight:700;font-size:15px;cursor:pointer}.mz details li{font-size:14.5px;line-height:1.6;margin:0 0 6px 18px;list-style:disc}.mz details h3{font-size:13px;color:#F8BE34;margin:8px 0 4px}
@@ -763,7 +763,7 @@
       const t = ++tok, img = await bmp(shots.blobs[i]); if (t !== tok || my !== live) return;
       const [vx, vy, vw, vh] = zoom ? views[i] : [0, 0, shots.w, shots.h], z = cv.width / vw, k = vw / 400, p = T.pts[i], e = at(i);
       x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height); x.setTransform(z, 0, 0, z, -vx * z, -vy * z); x.drawImage(img, 0, 0, shots.w, shots.h); img.close?.();
-      if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { if (!T.q[j]) { on = false; continue; } const q = T.pts[j][J.wr[arm]]; on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
+      if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { const q = T.pts[j][J.wr[arm]], b4 = T.pts[Math.max(0, j - 1)][J.wr[arm]]; if (!T.q[j] || q[2] < 0.5 || dist(q, b4) > H * 0.3) { on = false; continue; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
       drawBones(x, p, T.q[i], arm, k);
       const an = (js) => { if (seenJ(i, js)) drawAngle(x, ...js.map(q => p[q]), k, Math.round(angle(...js.map(q => p[q]))) + '°'); };
       if (e === 'hit') drawMarks(x, m, d.track, k);
@@ -771,7 +771,14 @@
       if (e === 'land' || e === 'ready') { const a = p[9][2] + p[11][2] >= p[10][2] + p[12][2] ? 0 : 1; an([J.hip[a], J.kn[a], J.an[a]]); }
       if (e === 'cock' && arm != null) an([J.sh[arm], J.el[arm], J.wr[arm]]);
       sl.value = i; bd.querySelectorAll('.ec button').forEach(b => b.classList.toggle('on', b.dataset.k === e));
-      if (e) cap.innerHTML = `<b>${evName(m, e)}</b><p>${esc(caps[e] || '')}</p>`; cap.classList.toggle('on', !!e);
+      if (e) { // 설명은 몸과 공이 없는 위나 아래 빈 곳에
+        cap.innerHTML = `<p><b>${evName(m, e)}</b>${esc(caps[e] || '')}</p>`;
+        const tr = d.track, ys = p.slice(1).map(q => q[1]), hi = [Math.min(...ys, p[0][1] - H * 0.08)], sh = cv.clientHeight;
+        if (e === 'hit') for (const q of [tr.ball, tr.tip, tr.hand]) if (q) hi.push(q[1] - H * (tr.reach ? 0.24 : 0.1));
+        const top = (Math.min(...hi) - vy) / vh * sh, bot = sh - (Math.max(...ys) + H * 0.03 - vy) / vh * sh;
+        cap.classList.toggle('up', top > bot);
+      }
+      cap.classList.toggle('on', !!e);
       graph(i);
     }
     const hy = T.pts.map(p => hipOf(p)[1]), ref = hy[ev.takeoff ?? 0];

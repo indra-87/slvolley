@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-ver="7">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/motion.js?v=6" defer></script>
+<script src="assets/motion.js?v=7" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -117,6 +117,7 @@ header .hlogo{width:36px;height:36px;flex:none}
   .tabbar .me-tab{margin-top:auto;border-top:1px solid rgba(255,255,255,.14);border-radius:0;padding-top:12px;height:60px}
 }
 </style>
+<script src="assets/fresh.js" defer></script>
 </head>
 <body>
 
@@ -1276,6 +1277,7 @@ async function runAnalysis() {
 }
 
 /* ===================== 움직임 정밀 분석 (assets/motion.js, 서버 sv-motion) ===================== */
+window.appBusy = () => !!recordedBlob; // 찍은 영상이 있으면 새 버전으로 다시 열지 않음
 let analyzeWay = "motion";
 function setWay(w) {
   analyzeWay = w;
