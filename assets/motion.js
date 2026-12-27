@@ -458,6 +458,10 @@
     const bd = shell('동작 정밀분석'); onClose = o.onClose || null; o.prefs = loadTall(); const my = live, alive = () => my === live;
     bd.innerHTML = '<h2>영상을 여는 중이에요</h2><p>처음 한 번은 분석 도구(약 25MB)를 받느라 조금 걸려요. 와이파이를 권해요.</p>';
     let lm, v; const mP = loadModel(); mP.catch(() => {});
+    if (typeof o.blob === 'function') { // 성장 기록에 저장된 영상으로 분석할 때
+      try { o.blob = await o.blob(); } catch (e) { console.error(e); return alive() && errorView(bd, '저장된 영상을 불러오지 못했어요. 잠시 후 다시 해 보세요.', () => open(o)); }
+      if (!alive()) return;
+    }
     try { v = await openVideo(o.blob, root); } catch (e) { return alive() && errorView(bd, e.message); }
     if (!alive()) return;
     bd.innerHTML = `<h2>${mo.hit}으로 옮겨 주세요</h2><p>막대로 대강 맞춘 뒤 화살표로 한 장면씩 맞추면 돼요.</p>

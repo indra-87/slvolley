@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-ver="8">
+<html lang="ko" data-ver="9">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/motion.js?v=8" defer></script>
+<script src="assets/motion.js?v=9" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -2213,6 +2213,42 @@ async function exportPdf(records, title, filename) {
   }
 }
 
+/* 성장 기록의 정밀분석: 다시 보기, 그리고 간단분석 기록의 영상으로 새로 분석하기 */
+const isPrecise = r => String(r.ai_model || "").startsWith("정밀");
+const preciseTwin = r => historyRows.find(q => q.id !== r.id && q.video_filename === r.video_filename && isPrecise(q));
+async function recordBlob(r) {
+  const res = await fetch(EDGE_URL + "?action=stream&filename=" + encodeURIComponent(r.video_filename));
+  if (!res.ok) throw new Error("영상 받기 실패"); return await res.blob();
+}
+const preciseData = q => { const f = q.feedback; return { score: null, good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: q.id }; };
+// 결과 저장을 차례로 하고, 창을 닫으면 목록을 새로 그림
+function historySaver(work) {
+  let changed = false, line = Promise.resolve();
+  return {
+    onClose: () => { if (changed && !SvMotion.saving) loadHistory(); },
+    onResult: (q, frames, redo) => {
+      changed = true; SvMotion.saving = (SvMotion.saving || 0) + 1;
+      line = line.then(() => work(preciseData(q), frames, redo)).catch(e => { console.error(e); showToast("⚠️ 결과를 기록에 저장하지 못했어요"); })
+        .finally(() => { SvMotion.saving--; if (!document.querySelector(".mz")) loadHistory(); });
+    }
+  };
+}
+function openMotionRecord(r) {
+  SvMotion.replay(r.id, () => recordBlob(r), { sig: videoSig, ...historySaver((data, frames) => replaceRecord(r.id, data, frames)) });
+}
+function preciseFromRecord(r) {
+  let madeId = null; // 처음엔 새 기록을 만들고(글 분석은 그대로 둠), 이어서 위치를 지정하면 그 기록을 바꿈
+  const o = { blob: () => recordBlob(r), motion: r.motion_type, sig: () => videoSig(o.blob), ...historySaver(async (data, frames) => {
+    if (madeId) return replaceRecord(madeId, data, frames);
+    const res = await fetch(SB_URL + "/rest/v1/vball_records", { method: "POST", headers: { ...SB_HEADERS, "Prefer": "return=representation" },
+      body: JSON.stringify({ trainee_name: r.trainee_name, trainee_id: r.trainee_id, motion_type: r.motion_type, score: null, good_points: data.good_points || [], improve_points: data.improve_points || [], practice_tips: data.practice_tips || [],
+        ai_comment: data.comment || "", ai_model: data.ai_model, frames, video_status: "done", video_filename: r.video_filename }) }); // 영상은 글 분석 기록과 함께 씀
+    const rows = await res.json(); if (!res.ok) throw new Error(rows.message || "DB 저장 실패");
+    madeId = rows[0].id; await linkMotion(data, madeId); showToast("✅ 정밀분석 기록을 새로 만들었어요");
+  }) };
+  SvMotion.open(o);
+}
+
 function buildRecordCard(r) {
   const m = MOTION_MAP[r.motion_type] || { label: r.motion_type, em: "🏐" };
   const dateStr = new Date(r.created_at).toLocaleString("ko-KR", { year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit" });
@@ -2263,7 +2299,8 @@ function buildRecordCard(r) {
     </div>
 
     ${videoHtml}
-    ${r.video_status === "done" && String(r.ai_model || "").startsWith("정밀") ? '<button class="btn btn-primary w-full py-3 text-[13.5px] mt-3" data-role="motion"><i class="fa-solid fa-person-running mr-1.5"></i>뼈대선으로 다시 보기</button>' : ""}
+    ${r.video_status === "done" && r.video_filename && !isPrecise(r) ? `<button class="btn btn-primary w-full py-3 text-[13.5px] mt-3" data-role="${preciseTwin(r) ? "twin" : "precise"}"><i class="fa-solid fa-person-running mr-1.5"></i>${preciseTwin(r) ? "이 영상의 정밀분석 결과 보기" : "이 영상으로 동작 정밀분석하기"}</button>` : ""}
+    ${r.video_status === "done" && isPrecise(r) ? '<button class="btn btn-primary w-full py-3 text-[13.5px] mt-3" data-role="motion"><i class="fa-solid fa-person-running mr-1.5"></i>뼈대선으로 다시 보기</button>' : ""}
 
     <div class="mt-3">
       <label class="text-[11.5px] font-bold" style="color:var(--text-dim)"><i class="fa-solid fa-chalkboard-user mr-1"></i>강사 피드백</label>
@@ -2285,18 +2322,9 @@ function buildRecordCard(r) {
     </div>
   `;
 
-  let changed = false;
-  wrap.querySelector('[data-role="motion"]')?.addEventListener("click", () => SvMotion.replay(r.id, async () => {
-    const res = await fetch(EDGE_URL + "?action=stream&filename=" + encodeURIComponent(r.video_filename));
-    if (!res.ok) throw new Error("영상 받기 실패"); return await res.blob();
-  }, {
-    sig: videoSig, onClose: () => { if (changed) loadHistory(); }, // 결과가 바뀌었으면 목록도 새로
-    onResult: (q, frames) => {
-      const f = q.feedback; changed = true; SvMotion.saving = (SvMotion.saving || 0) + 1;
-      replaceRecord(r.id, { good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: q.id }, frames)
-        .catch(e => { console.error(e); showToast("⚠️ 새 결과를 저장하지 못했어요"); }).finally(() => { SvMotion.saving--; if (changed && !document.querySelector(".mz")) loadHistory(); });
-    }
-  }));
+  wrap.querySelector('[data-role="motion"]')?.addEventListener("click", () => openMotionRecord(r));
+  wrap.querySelector('[data-role="twin"]')?.addEventListener("click", () => openMotionRecord(preciseTwin(r)));
+  wrap.querySelector('[data-role="precise"]')?.addEventListener("click", () => preciseFromRecord(r));
   wrap.querySelectorAll('img[data-full]').forEach(img => {
     img.addEventListener("click", () => {
       document.getElementById("imgModalImg").src = img.dataset.full;
@@ -2321,7 +2349,12 @@ function buildRecordCard(r) {
   wrap.querySelector('[data-role="delete"]').addEventListener("click", async () => {
     if (!confirm("이 기록을 삭제할까요? 되돌릴 수 없어요.")) return;
     try {
+      let shared = false; // 같은 영상을 쓰는 다른 기록이 있으면 영상은 남김 (확인하지 못해도 남김)
       if (r.video_filename) {
+        const q = await fetch(SB_URL + "/rest/v1/vball_records?select=id&id=neq." + r.id + "&video_filename=eq." + encodeURIComponent(r.video_filename), { headers: SB_HEADERS }).catch(() => null);
+        shared = !q || !q.ok || (await q.json()).length > 0;
+      }
+      if (r.video_filename && !shared) {
         fetch(EDGE_URL + "?action=delete_video&filename=" + encodeURIComponent(r.video_filename), {
           method: "POST"
         }).catch(() => {});
@@ -2330,6 +2363,7 @@ function buildRecordCard(r) {
       if (!res.ok) throw new Error();
       wrap.remove();
       historyRows = historyRows.filter(row => row.id !== r.id);
+      if (shared) renderHistory();
       showToast("🗑️ 삭제됐어요");
     } catch { showToast("⚠️ 삭제 실패"); }
   });
