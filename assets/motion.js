@@ -165,6 +165,18 @@
     return best;
   }
   // anchors: { 장면번호: 짚은 사람 }. 짚은 장면에서 앞뒤로 따라가고, 두 번 이상 짚었으면 사이에서 가장 자연스럽게 이어 붙임
+  async function findAll(lm, img, go) { // 화면에 보이는 사람 모두
+    const m = Math.min(img.width, img.height), out = [];
+    for (const s of [1, 0.6, 0.4]) { const side = m * s, st = side * 0.6; for (let y = side / 2; y < img.height + side * 0.1; y += st) for (let x = side / 2; x < img.width + side * 0.1; x += st) {
+      if (!go()) return null;
+      for (const p of detectIn(lm, img, x, y, side)) {
+        if (p.vis < 0.65 || p.len < m * 0.08 || p.h > side * 0.98) continue;
+        const i = out.findIndex(q => dist(q.hip, p.hip) < Math.max(q.len, p.len) * 0.6); if (i < 0) out.push(p); else if (p.vis > out[i].vis) out[i] = p;
+      }
+      await tick();
+    } }
+    return out;
+  }
   async function track(lm, shots, anchors, onp, alive) {
     const n = shots.blobs.length, ks = Object.keys(anchors).map(Number).sort((a, b) => a - b), out = new Array(n).fill(null); let done = 0;
     const total = ks.length ? ks[0] + (n - 1 - ks[ks.length - 1]) + 2 * (ks[ks.length - 1] - ks[0]) : 1;
@@ -298,10 +310,24 @@
     return ys.length ? med(ys) : null;
   }
   function reachOf(T, ev, mk) {
-    const pt = mk.tip || mk.ball, fit = netFit(T, mk); if (!pt) return null;
+    const pt = mk.tip || mk.ball || mk.hand, fit = netFit(T, mk); if (!pt) return null;
     if (fit && fitOk(fit, mk.tall)) { const [a, b] = mk.net; return { by: 'net', cm: mk.netH + (a[1] - pt[1]) * mk.netH / (b[1] - a[1]) }; }
     const gy = mk.tall ? groundOf(T, ev.takeoff) : null;
     return gy == null ? null : { by: 'tall', gy, tall: mk.tall, cm: (gy - pt[1]) * mk.tall / body(T) };
+  }
+  function reachOk(T, ev, mk) { // 높이를 재고, 사람이 닿기 어려운 값이면 빼기
+    mk.odd = false; mk.reach = reachOf(T, ev, mk); if (!mk.reach) return mk;
+    const h = mk.reach.by === 'net' ? netFit(T, mk) : mk.tall; if (mk.reach.cm > h * 1.35 + 80 || mk.reach.cm < h * 0.95) { mk.reach = null; mk.odd = true; }
+    return mk;
+  }
+  function handOf(T, m, i) { // 누르지 않아도 되게 손 위치 어림: 블로킹은 손끝, 스파이크는 공이 닿는 손바닥. 손이 또렷이 얼굴 위로 보일 때만
+    const r = m === 'block' ? 0.1 : 0.035, k = m === 'block' ? 0.74 : 0.6; // 그 장면을 놓쳤으면 바로 옆 장면에서 (블로킹 최고점은 천천히 움직여 조금 더 넓게)
+    for (const d of [0, -1, 1, -2, 2, -3, 3]) {
+      const j = i + d; if (Math.abs(d) * T.dt > r || !T.q[j]) continue;
+      const p = T.pts[j], a = m === 'block' ? armAt(p) : hitArm(T, j), w = p[J.wr[a]], e = p[J.el[a]];
+      if (w[2] >= 0.5 && e[2] >= 0.5 && w[1] < p[0][1] && w[1] < e[1]) return [w[0] + (w[0] - e[0]) * k, w[1] + (w[1] - e[1]) * k];
+    }
+    return null;
   }
   function measure(T, m, ev, mk) {
     const ball = mk.ball;
@@ -392,6 +418,7 @@
   .mz details{border-top:1px solid rgba(255,255,255,.16);margin-top:12px}.mz summary{min-height:48px;display:flex;align-items:center;font-weight:700;font-size:15px;cursor:pointer}.mz details li{font-size:14.5px;line-height:1.6;margin:0 0 6px 18px;list-style:disc}.mz details h3{font-size:13px;color:#F8BE34;margin:8px 0 4px}
   .mz .note{font-size:13px;color:#9FB0D0;margin-top:12px}.mz .cmp{border-radius:14px;background:rgba(248,190,52,.13);padding:12px 14px;margin:8px 0;font-size:14.5px;line-height:1.55;color:#fff}
   .mz .tlb{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:15px;font-weight:700}.mz .tlb input{width:84px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:#fff;color:#0B2A5E;font-size:16px;font-weight:700;text-align:center}.mz .tb.on{background:#fff;color:#0B2A5E}
+.mz .mor{border-top:1px solid rgba(255,255,255,.16);margin-top:4px;padding-top:14px}.mz .mor b{font-size:15px}.mz .mor p{margin-top:3px}
   .mz .graph{width:100%;display:block;margin-top:6px}.mz button:focus-visible,.mz a:focus-visible,.mz input:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}`;
   let root = null, live = 0;
   function shell(title) {
@@ -417,9 +444,17 @@
   const progress = (bd, title, text) => { bd.innerHTML = `<h2>${title}</h2><p>${text}</p><div class="prog"><i></i></div><p class="pc" aria-live="polite"></p>`; return v => { const i = bd.querySelector('.prog i'); if (i) { i.style.width = Math.round(v * 100) + '%'; bd.querySelector('.pc').textContent = Math.round(v * 100) + '%'; } }; };
 
   /* ---------- 1단계: 순간과 사람 고르기 ---------- */
+  const tallOk = v => v >= 130 && v <= 220;
+  async function loadTall() {
+    const r = await motionApi('prefs', {}); if (!r.ok || r.tall) return r;
+    let v = 0; try { v = Math.round(+localStorage.getItem('sv_tall')); } catch { /* 없음 */ }
+    if (!tallOk(v)) return r;
+    const w = await motionApi('prefs', { tall: v }); if (w.ok) try { localStorage.removeItem('sv_tall'); } catch { /* 지우지 못해도 계속 */ }
+    return { ok: true, tall: v };
+  }
   async function open(o) {
     const mo = MO[o.motion]; if (!mo) return;
-    const bd = shell('동작 정밀분석'); onClose = o.onClose || null; o.prefs = motionApi('prefs', {}); const my = live, alive = () => my === live;
+    const bd = shell('동작 정밀분석'); onClose = o.onClose || null; o.prefs = loadTall(); const my = live, alive = () => my === live;
     bd.innerHTML = '<h2>영상을 여는 중이에요</h2><p>처음 한 번은 분석 도구(약 25MB)를 받느라 조금 걸려요. 와이파이를 권해요.</p>';
     let lm, v; const mP = loadModel(); mP.catch(() => {});
     try { v = await openVideo(o.blob, root); } catch (e) { return alive() && errorView(bd, e.message); }
@@ -451,54 +486,73 @@
   async function progressLoad(bd, p) { bd.innerHTML = '<h2>분석 도구를 준비하고 있어요</h2><p>처음 한 번만 받으면 다음부터는 빨라요. 와이파이를 권해요.</p><div class="spinner" style="margin:28px auto"></div>'; return p.catch(() => loadModel()); }
 
   /* 사람 고르기 (다시 짚기에도 씀) */
-  function person(o, mo, bd, lm, shots, base, anchors, alive, back) {
+  function person(o, mo, bd, lm, shots, base, anchors, alive, back, mode) {
     const again = Object.keys(anchors).length > 0, n = shots.blobs.length;
     bd.innerHTML = `<h2>${again ? '잘못 따라간 장면에서 본인을 다시 눌러 주세요' : '분석할 사람의 몸통을 톡 눌러 주세요'}</h2><p>${again ? '짚은 곳을 기준으로 앞뒤를 다시 이어요. 여러 장면을 짚어도 돼요.' : '다른 사람과 겹치지 않고 혼자 잘 보이는 장면으로 옮겨서 눌러 주세요.'}</p>
       <div class="stage"><canvas></canvas></div>
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="${n - 1}" aria-label="장면"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
       <p class="st" aria-live="polite" style="min-height:22px;margin-top:6px"></p><button class="go" type="button" disabled>${again ? '다시 따라가기' : '이 사람으로 분석하기'}</button>${back ? '<button class="gh" type="button">그냥 돌아가기</button>' : ''}`;
     const cv = bd.querySelector('canvas'), x = cv.getContext('2d'), sl = bd.querySelector('input'), st = bd.querySelector('.st'), go = bd.querySelector('.go');
-    cv.width = shots.w; cv.height = shots.h; const A = again ? { ...anchors } : {}; let cur = again ? gapOf(base.T.q) ?? base.hit : 0, tok = 0;
+    cv.width = shots.w; cv.height = shots.h; const A = again ? { ...anchors } : {}; let cur = again ? gapOf(base.T.q) ?? base.hit : 0, tok = 0, touched = false, crowd = null;
     const draw = async () => {
       const my = ++tok, img = await bmp(shots.blobs[cur]); if (my !== tok || !alive()) return;
-      x.drawImage(img, 0, 0); if (A[cur]) drawBones(x, A[cur].pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); else if (again) drawBones(x, base.T.pts[cur], false, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); sl.value = cur;
+      x.drawImage(img, 0, 0); if (crowd && cur === 0 && !A[0]) crowd.forEach(p => drawBones(x, p.pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width))); if (A[cur]) drawBones(x, A[cur].pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); else if (again) drawBones(x, base.T.pts[cur], false, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); sl.value = cur;
     };
-    const to = i => { cur = clamp(i, 0, n - 1); draw(); };
+    const to = i => { touched = true; cur = clamp(i, 0, n - 1); draw(); };
     sl.oninput = () => to(+sl.value); bd.querySelectorAll('[data-d]').forEach(b => b.onclick = () => to(cur + +b.dataset.d));
     if (back) bd.querySelector('.gh').onclick = back;
     cv.onclick = async e => {
-      const r = cv.getBoundingClientRect(), at = cur, img = await bmp(shots.blobs[at]); st.textContent = '사람을 찾는 중이에요…'; await tick();
+      const r = cv.getBoundingClientRect(), at = cur; touched = true; const img = await bmp(shots.blobs[at]); st.textContent = '사람을 찾는 중이에요…'; await tick();
       const p = findAt(lm, img, (e.clientX - r.left) / r.width * shots.w, (e.clientY - r.top) / r.height * shots.h);
       if (p) { if (!again) for (const q in A) delete A[q]; A[at] = p; go.disabled = false; st.textContent = '뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요.'; }
       else st.textContent = '여기서는 찾지 못했어요. 몸이 더 잘 보이는 장면으로 옮겨 다시 눌러 주세요.';
       draw();
     };
     draw();
-    return new Promise((res, rej) => { go.onclick = () => run(o, mo, bd, lm, shots, base, A, alive).then(res, rej); });
+    if (!again) (async () => {
+      const img = await bmp(shots.blobs[0]), on = () => !touched && alive() && bd.contains(cv); st.textContent = '사람을 찾는 중이에요… 기다리지 않고 바로 눌러도 돼요.'; await tick();
+      const all = await findAll(lm, img, on).catch(() => null); if (!all || !on()) return;
+      if (all.length === 1) { A[0] = all[0]; go.disabled = false; st.textContent = '이 사람이 맞으면 바로 아래 버튼을 눌러 주세요. 아니면 본인을 눌러 주세요.'; }
+      else { crowd = all.length ? all : null; st.textContent = all.length ? `${all.length}명이 보여요. 본인을 눌러 주세요.` : '본인을 눌러 주세요. 잘 안 보이면 다른 장면으로 옮겨 보세요.'; }
+      draw();
+    })();
+    return new Promise((res, rej) => { go.onclick = () => { touched = true; run(o, mo, bd, lm, shots, base, A, alive, mode).then(res, rej); }; });
   }
 
   // 가장 오래 놓친 구간의 한가운데 (0.15초보다 짧으면 없음)
   function gapOf(q) { let b = null, L = 0, s = -1; for (let i = 0; i <= q.length; i++) { if (i < q.length && !q[i]) { if (s < 0) s = i; } else if (s >= 0) { if (i - s > L) { L = i - s; b = (s + i - 1) >> 1; } s = -1; } } return L > 4 ? b : null; }
-  async function run(o, mo, bd, lm, shots, base, anchors, alive) {
+  async function run(o, mo, bd, lm, shots, base, anchors, alive, mode) {
     root._busy = true;
     const raw = await track(lm, shots, anchors, progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), alive); if (!raw) return;
     const T = { t: base.t, dt: base.dt, ...clean(raw) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; base.T = T;
     if (seen < 0.35) return errorView(bd, '사람이 가려지거나 너무 작아서 움직임을 따라가지 못했어요. 옆에서, 온몸이 나오게, 다른 사람과 겹치지 않게 찍은 영상으로 해 보세요.', () => open(o));
-    const fix = () => { const keep = [...bd.childNodes]; person(o, mo, bd, lm, shots, base, anchors, alive, () => bd.replaceChildren(...keep)).catch(e => { console.error(e); errorView(bd, '분석 중 문제가 생겼어요.', () => open(o)); }); };
-    const g = guess(T, o.motion, base.hit); review(o, mo, bd, shots, T, g.ev, g.unsure, seen, alive, fix);
+    // 바로 분석(기본)과 핵심 순간 확인(더 정확하게). 어느 화면에서든 본인을 다시 짚을 수 있음
+    const repick = md => () => { const keep = [...bd.childNodes]; root.scrollTop = 0; person(o, mo, bd, lm, shots, base, anchors, alive, () => bd.replaceChildren(...keep), md).catch(e => { console.error(e); errorView(bd, '분석 중 문제가 생겼어요.', () => open(o)); }); };
+    const g = guess(T, o.motion, base.hit), more = () => { const h = guess(T, o.motion, base.hit); root.scrollTop = 0; review(o, mo, bd, shots, T, h.ev, h.unsure, seen, alive, repick('review'), next); }, next = { more, fix: repick('quick') };
+    if (mode === 'review') return more();
+    await quick(o, mo, bd, shots, T, g, seen, alive, next);
+  }
+  // 바로 분석: 또렷이 잡힌 순간만 쓰고, 나머지는 묻지 않고 뺌
+  async function quick(o, mo, bd, shots, T, g, seen, alive, next) {
+    const m = o.motion, E = {}; for (const k of mo.ev) if (g.ev[k] != null && !g.unsure.has(k)) E[k] = g.ev[k];
+    for (let ok = false; !ok;) { ok = true; const ks = mo.ev.filter(k => E[k] != null); for (let i = 1; i < ks.length; i++) if (E[ks[i]] < E[ks[i - 1]]) { delete E[ks[i] === 'hit' ? ks[i - 1] : ks[i]]; ok = false; break; } }
+    const p = await Promise.race([o.prefs, new Promise(r => setTimeout(r, 4000))]); if (!alive()) return;
+    const M = { ball: null, tip: null, hand: null, net: null, netH: 0, tall: tallOk(p?.tall) ? p.tall : 0 };
+    if (m === 'block') M.tip = handOf(T, m, E.hit); else if (m === 'spike') M.hand = handOf(T, m, E.hit);
+    await ask(o, mo, bd, shots, T, E, reachOk(T, E, M), '', seen, alive, next);
   }
 
   /* ---------- 2단계: 핵심 순간 확인 ---------- */
   // todo: 아직 확인하지 않은 것. 확인하거나 짚은 것만 계산과 피드백에 쓰고, 건너뛴 것은 뺌
-  function review(o, mo, bd, shots, T, ev, unsure, seen, alive, fix) {
+  function review(o, mo, bd, shots, T, ev, unsure, seen, alive, fix, nextStep) {
     const m = o.motion, taps = mo.tap || [], isTap = k => taps.includes(k), mk = { ball: null, tip: null, net: [], netH: 0, tall: 0 }, skipped = new Set();
     try { mk.netH = +localStorage.getItem('sv_net_h') || 0; } catch { /* 저장 못 읽으면 고르게 함 */ }
     const list = [...mo.ev]; list.splice(list.indexOf('hit') + 1, 0, ...taps);
     const todo = new Set([...unsure, ...taps]); if (mo.ev.includes('toss')) todo.add('toss');
     let tossTag = '', sel = null, cur = 0, tok = 0, tallOn = false, editTall = false, farNet = false, autoFloor = false; // tallOn: 키로 재는 중
-    if (m === 'block') { const p = T.pts[ev.hit], a = armAt(p), w = p[J.wr[a]], e = p[J.el[a]]; if (w[1] < p[0][1] && w[1] < e[1]) mk.tip = [w[0] + (w[0] - e[0]) * 0.74, w[1] + (w[1] - e[1]) * 0.74]; } // 손이 얼굴보다 위로 잡혔을 때만 미리 표시
-    const nm = k => TAP[k] || evName(m, k), tallOk = v => v >= 130 && v <= 220, ground = () => todo.has('takeoff') || skipped.has('takeoff') ? null : groundOf(T, ev.takeoff), done = k => k === 'net' ? (tallOn ? tallOk(mk.tall) && !editTall : !!mk.netH && mk.net.length === 2) : isTap(k) ? !!mk[k] : true;
+    if (m === 'block') mk.tip = handOf(T, m, ev.hit);
+    const nm = k => TAP[k] || evName(m, k), ground = () => todo.has('takeoff') || skipped.has('takeoff') ? null : groundOf(T, ev.takeoff), done = k => k === 'net' ? (tallOn ? tallOk(mk.tall) && !editTall : !!mk.netH && mk.net.length === 2) : isTap(k) ? !!mk[k] : true;
     bd.innerHTML = `<h2 class="ask"></h2><p class="why"></p><div class="chips" role="group" aria-label="핵심 순간"></div>
       <div class="chips nh" style="display:none" role="group" aria-label="네트 높이">${Object.entries(NET).map(([h, n]) => `<button class="chip2" type="button" data-h="${h}">${n} ${h}cm</button>`).join('')}</div>
       <div class="stage"><canvas></canvas></div>
@@ -551,14 +605,11 @@
       paint(); draw();
     };
     const inp = $('.tl input');
-    Promise.resolve(o.prefs).then(r => { // 계정에 저장된 키. 없으면 예전에 이 기기에 적은 값을 칸에만 채워 줌
-      let old = ''; try { old = localStorage.getItem('sv_tall') || ''; } catch { /* 없으면 빈칸 */ }
-      if (tallOk(r?.tall)) mk.tall = r.tall; inp.value = mk.tall || old; if (alive() && sel === 'net') paint();
-    });
+    Promise.resolve(o.prefs).then(r => { if (tallOk(r?.tall)) { mk.tall = r.tall; inp.value = r.tall; } if (alive() && sel === 'net') paint(); });
     const saveTall = async () => { // 저장하면 true
       const v = Math.round(+inp.value); if (!tallOk(v)) { $('.why').textContent = '키를 130에서 220 사이 숫자로 적어 주세요.'; return false; }
       go.disabled = true; const r = await motionApi('prefs', { tall: v }); if (!alive()) return false; go.disabled = false;
-      mk.tall = v; editTall = false; o.prefs = Promise.resolve({ tall: v }); if (r.ok) try { localStorage.removeItem('sv_tall'); } catch { /* 지우지 못해도 계속 */ }
+      mk.tall = v; editTall = false; o.prefs = Promise.resolve({ ok: true, tall: v });
       if (!r.ok && window.showToast) showToast('⚠️ 키를 계정에 저장하지 못해 이번 분석에만 써요'); return true;
     };
     $('.te').onclick = () => { editTall = true; todo.add('net'); paint(); inp.focus(); };
@@ -578,17 +629,18 @@
       const ord = mo.ev.filter(k => E[k] != null && k !== 'toss');
       for (let i = 1; i < ord.length; i++) if (E[ord[i]] < E[ord[i - 1]]) { pick(ord[i]); $('.ask').textContent = `${nm(ord[i])} 순간이 ${nm(ord[i - 1])} 순간보다 앞에 있어요. 다시 맞춰 주세요`; root.scrollTop = 0; return; }
       if (M.net && badNet()) return toTall(true);
-      M.reach = reachOf(T, E, M);
-      if (M.reach) { const h = M.net ? netFit(T, M) : M.tall; if (M.reach.cm > h * 1.35 + 80 || M.reach.cm < h * 0.95) { M.reach = null; M.odd = true; } } // 사람이 닿기 어려운 높이면 빼기
-      ask(o, mo, bd, shots, T, E, M, tossTag, seen, alive);
+      if (!M.net && !M.tall && !(tallOn && skipped.has('net'))) M.tall = mk.tall;
+      if (m === 'spike' && !M.ball) M.hand = handOf(T, m, E.hit); if (m === 'block' && !M.tip) M.tip = skipped.has('tip') ? null : handOf(T, m, E.hit);
+      reachOk(T, E, M);
+      ask(o, mo, bd, shots, T, E, M, tossTag, seen, alive, nextStep);
     };
     all.onclick = send;
     go.onclick = async () => { if (sel === 'net' && todo.has('net') && tallOn && !done('net') && !(await saveTall())) return; if (sel === 'net' && todo.has('net') && badNet()) return toTall(true); if (todo.has(sel)) { if (!isTap(sel)) ev[sel] = cur; todo.delete(sel); next(); } else if (todo.size) next(); else send(); root.scrollTop = 0; };
     pick(list.find(k => todo.has(k)) || 'hit');
   }
   function drawMarks(x, m, mk, k, sel) { // 공·손끝·네트 표시와 높이
-    const Y = '#F8BE34', pt = m === 'block' ? mk.tip : mk.ball;
-    if (pt) { x.beginPath(); if (m === 'block') { x.moveTo(pt[0] - 16 * k, pt[1]); x.lineTo(pt[0] + 16 * k, pt[1]); x.moveTo(pt[0], pt[1] - 6 * k); x.lineTo(pt[0], pt[1] + 6 * k); } else x.arc(pt[0], pt[1], 15 * k, 0, 7); x.strokeStyle = Y; x.lineWidth = 3.5 * k; x.stroke(); }
+    const Y = '#F8BE34', pt = m === 'block' ? mk.tip : mk.ball || mk.hand;
+    if (pt) { x.beginPath(); if (m === 'block' || !mk.ball) { x.moveTo(pt[0] - 16 * k, pt[1]); x.lineTo(pt[0] + 16 * k, pt[1]); x.moveTo(pt[0], pt[1] - 6 * k); x.lineTo(pt[0], pt[1] + 6 * k); } else x.arc(pt[0], pt[1], 15 * k, 0, 7); x.strokeStyle = Y; x.lineWidth = 3.5 * k; x.stroke(); }
     const n = mk.net; if (n && n.length) {
       const [a, b] = n; x.strokeStyle = '#5EE0B5'; x.lineWidth = 3 * k; x.beginPath(); x.moveTo(a[0] - 14 * k, a[1]); x.lineTo(a[0] + 14 * k, a[1]);
       if (b) { x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.moveTo(b[0] - 14 * k, b[1]); x.lineTo(b[0] + 14 * k, b[1]); } x.stroke();
@@ -604,34 +656,49 @@
   /* ---------- 3단계: AI 피드백 ---------- */
   async function keyShots(shots, T, m, ev) {
     const H = body(T), out = [], side = Math.min(Math.max(shots.w, shots.h), H * 2.6);
-    for (const k of MO[m].ev.filter(k => ev[k] != null).sort((a, b) => ev[a] - ev[b]).slice(0, 6)) {
-      const img = await bmp(shots.blobs[ev[k]]), c = document.createElement('canvas'), w = Math.min(side, shots.w), h = Math.min(side, shots.h), p = mid(shOf(T.pts[ev[k]]), hipOf(T.pts[ev[k]])), z = Math.min(1.5, 640 / Math.max(w, h));
+    const pick = MO[m].ev.filter(k => ev[k] != null).map(k => [k, ev[k]]).slice(0, 6), f = v => Math.round(v / T.dt); let q = 0;
+    for (const r of [-0.8, -0.45, 0.3, -0.2, -1.2, 0.12]) { const i = ev.hit + f(r); if (pick.length < 6 && i >= 0 && i < T.pts.length && pick.every(([, j]) => Math.abs(j - i) >= f(0.09))) pick.push(['x' + ++q, i]); }
+    for (const [k, i] of pick.sort((a, b) => a[1] - b[1])) {
+      const img = await bmp(shots.blobs[i]), c = document.createElement('canvas'), w = Math.min(side, shots.w), h = Math.min(side, shots.h), p = mid(shOf(T.pts[i]), hipOf(T.pts[i])), z = Math.min(1.5, 640 / Math.max(w, h));
       c.width = Math.round(w * z); c.height = Math.round(h * z);
       c.getContext('2d').drawImage(img, clamp(p[0] - w / 2, 0, shots.w - w), clamp(p[1] - h * 0.55, 0, shots.h - h), w, h, 0, 0, c.width, c.height); img.close?.();
-      out.push({ key: k, label: evName(m, k), time: Math.round(T.t[ev[k]] * 100) / 100, image: c.toDataURL('image/jpeg', 0.72) });
+      out.push({ key: k, rel: Math.round((T.t[i] - T.t[ev.hit]) * 100) / 100, time: Math.round(T.t[i] * 100) / 100, image: c.toDataURL('image/jpeg', 0.72) });
     }
     return out;
   }
-  async function ask(o, mo, bd, shots, T, ev, mk, tossTag, seen, alive) {
-    const html = [...bd.childNodes]; root._busy = true; // 실패하면 순간 확인 화면으로 그대로 돌아감
+  async function ask(o, mo, bd, shots, T, ev, mk, tossTag, seen, alive, next) {
+    const html = [...bd.childNodes]; root._busy = true; // 실패하면 같은 내용으로 다시 부를 수 있음
     const box = document.createElement('div'); bd.replaceChildren(box);
     box.innerHTML = '<h2>AI 코치가 살펴보고 있어요</h2><p>핵심 순간 사진과 숫자를 보고 있어요. 10~20초쯤 걸려요.</p><div class="spinner" style="margin:28px auto"></div>';
     const metrics = measure(T, o.motion, ev, mk), frames = await keyShots(shots, T, o.motion, ev);
-    const track = { v: 1, w: shots.w, h: shots.h, dt: T.dt, t: T.t.map(t => +t.toFixed(4)), q: T.q, p: T.pts.map(p => p.flatMap(j => [Math.round(j[0]), Math.round(j[1]), Math.round(j[2] * 100)])), ev, ball: mk.ball && mk.ball.map(Math.round), tip: mk.tip && mk.tip.map(Math.round), net: mk.net && mk.net.map(q => q.map(Math.round)), netH: mk.netH, reach: metrics.reach_cm ? mk.reach : null };
-    const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track, sig: o.sig ? await o.sig() : null });
+    const track = { v: 1, w: shots.w, h: shots.h, dt: T.dt, t: T.t.map(t => +t.toFixed(4)), q: T.q, p: T.pts.map(p => p.flatMap(j => [Math.round(j[0]), Math.round(j[1]), Math.round(j[2] * 100)])), ev, ball: mk.ball && mk.ball.map(Math.round), tip: mk.tip && mk.tip.map(Math.round), hand: mk.hand && mk.hand.map(Math.round), net: mk.net && mk.net.map(q => q.map(Math.round)), netH: mk.netH, reach: metrics.reach_cm ? mk.reach : null };
+    const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track, redo: o.redo || 0, sig: o.sig ? await o.sig() : null });
     if (!alive()) return; root._busy = false;
     if (!r.ok) {
-      box.innerHTML = `<h2>피드백을 받지 못했어요</h2><p>${esc(r.message || '잠시 후 다시 해 보세요.')}</p><button class="go" type="button">순간 확인으로 돌아가기</button>`;
-      box.querySelector('.go').onclick = () => bd.replaceChildren(...html); return;
+      box.innerHTML = `<h2>피드백을 받지 못했어요</h2><p>${esc(r.message || '잠시 후 다시 해 보세요.')}</p><button class="go" type="button">다시 해 보기</button><button class="gh" type="button">앞 화면으로</button>`;
+      box.querySelector('.go').onclick = () => { bd.replaceChildren(...html); ask(o, mo, bd, shots, T, ev, mk, tossTag, seen, alive, next); }; const back = box.querySelector('.gh'); if (o.redo || html.some(q => q.classList?.contains('chips'))) back.onclick = () => bd.replaceChildren(...html); else { back.textContent = '닫기'; back.onclick = close; } return;
     }
     const data = { motion: o.motion, metrics, track, odd: !!mk.odd, feedback: r.feedback, prev: r.prev, compare: r.compare, left: r.left };
-    result(bd, data, shots, true); root.scrollTop = 0;
-    try { o.onResult && o.onResult(r, frames.map(f => ({ time: f.time, image: f.image }))); } catch (e) { console.error(e); }
+    data.next = next; data.needTall = (o.motion === 'spike' || o.motion === 'block') && !mk.tall && !metrics.reach_cm && !!(mk.tip || mk.ball || mk.hand) && groundOf(T, ev.takeoff) != null;
+    data.setTall = async v => { // 결과 화면에서 키를 적으면 그 자리에서 높이를 더함
+      mk.tall = v; reachOk(T, ev, mk); Object.assign(data, { metrics: measure(T, o.motion, ev, mk), needTall: false, odd: mk.odd, noTall: !mk.reach && !mk.odd }); track.reach = data.metrics.reach_cm ? mk.reach : null;
+      const w = await motionApi('prefs', { tall: v, id: r.id, reach: track.reach }); if (!alive()) return; if (w.ok) o.prefs = Promise.resolve(w); else if (window.showToast) showToast('⚠️ 키를 계정에 저장하지 못했어요');
+      const y = root.scrollTop; result(bd, data, shots, true); root.scrollTop = y;
+    };
+    result(bd, data, shots, true); root.scrollTop = 0; const redo = !!o.redo; if (r.id) o.redo = r.id;
+    try { o.onResult && o.onResult(r, frames.map(f => ({ time: f.time, image: f.image })), redo); } catch (e) { console.error(e); }
   }
 
   /* ---------- 결과 화면 ---------- */
   const LV = { good: '좋아요', more: '조금 더', practice: '연습 필요' };
   function unpack(k) { return { t: k.t, dt: k.dt, q: k.q, pts: k.p.map(a => { const o = []; for (let i = 0; i < a.length; i += 3) o.push([a[i], a[i + 1], a[i + 2] / 100]); return o; }) }; }
+  function moreText(m, d) { // 아직 모르는 것만 알려 줌
+    const ev = d.track.ev, tr = d.track, a = [];
+    if (MO[m].ev.includes('toss') && ev.toss == null) a.push(m === 'spike' ? '토스 순간을 누르면 출발 타이밍' : '공 올린 순간');
+    if ((MO[m].tap || []).includes('ball') && !tr.ball) a.push('공을 누르면 공 위치'); if ((MO[m].tap || []).includes('net') && !tr.net) a.push('네트를 누르면 높이');
+    if (MO[m].ev.includes('land') && (ev.takeoff == null || ev.land == null)) a.push('도약과 착지를 맞추면 체공 시간');
+    return (a.length ? a.join(', ') + '도 볼 수 있어요. ' : '앱이 고른 핵심 순간이 어긋났으면 고칠 수 있어요. ') + '같은 영상이라 횟수는 줄지 않아요.';
+  }
   function result(bd, d, shots, fresh) {
     const f = d.feedback, T = unpack(d.track), ev = d.track.ev, m = d.motion, keys = MO[m].ev.filter(k => ev[k] != null).sort((a, b) => ev[a] - ev[b]);
     const caps = Object.fromEntries((f.moments || []).map(q => [q.key, q.caption])), shown = TILES[m].filter(k => d.metrics[k] != null);
@@ -646,12 +713,17 @@
       ${d.compare ? `<div class="cmp">${esc(d.compare)}</div>` : ''}
       ${d.odd ? `<div class="cmp">${m === 'block' ? '손끝' : '타점'} 높이는 믿기 어려운 값이 나와서 뺐어요. 휴대폰을 고정하고, 본인 바로 옆 네트와 발이 보이게 찍으면 잴 수 있어요.</div>` : ''}
       <div class="nums">${shown.slice(0, shown[0] === 'reach_cm' ? 5 : 4).map(tile).join('')}</div>
+      ${d.needTall ? `<div class="cmp"><b>키를 한 번만 적으면 ${m === 'block' ? '손끝' : '타점'} 높이도 나와요</b><label class="tlb">내 키 <input class="ht" type="number" inputmode="numeric" min="130" max="220" aria-label="내 키"> cm <button class="sq hs" type="button">저장</button></label><p class="hm" style="margin-top:6px">계정에 저장되어 다른 기기에서도 다시 묻지 않아요.</p></div>` : ''}
+      ${d.noTall ? '<div class="cmp">키를 저장했어요. 이 영상은 손이나 뛰는 발이 또렷하지 않아 높이를 재지 못했어요. 다음 분석부터 자동으로 재요.</div>' : ''}
       <details><summary>더 보기</summary>${shown.length > (shown[0] === 'reach_cm' ? 5 : 4) ? `<div class="nums">${shown.slice(shown[0] === 'reach_cm' ? 5 : 4).map(tile).join('')}</div>` : ''}
         ${(f.good_points || [])[1] ? `<h3>잘한 점 하나 더</h3><ul><li>${esc(f.good_points[1])}</li></ul>` : ''}${(f.improve_points || []).length > 1 ? `<h3>그다음에 볼 점</h3><ul>${f.improve_points.slice(1).map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
         ${(f.practice_tips || []).length > 1 ? `<h3>연습 방법</h3><ul>${f.practice_tips.slice(1).map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}${f.comment ? `<h3>AI 코치 한마디</h3><p>${esc(f.comment)}</p>` : ''}</details>
-      <p class="note">카메라 한 대로 잰 추정치예요. 촬영 각도에 따라 달라질 수 있어요.${d.metrics.reach_cm ? ' 높이는 10~15cm쯤 차이 날 수 있어요.' : ''}${d.track.reach?.by === 'tall' && d.track.reach.tall ? ` 높이는 네트 대신 저장된 키 ${d.track.reach.tall}cm로 쟀어요.` : ''}${d.left != null ? ` 오늘 새 영상을 ${d.left}번 더 분석할 수 있어요. 같은 영상은 횟수가 줄지 않아요.` : ''}</p>
-      ${fresh ? '<a class="go" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="index.html#diary">배구일기 쓰러 가기</a>' : ''}<button class="gh" type="button">닫기</button>`;
-    bd.querySelector('button.gh').onclick = close;
+      ${d.next ? `<div class="mor"><b>더 정확하게 보고 싶다면 (선택)</b><p>${esc(moreText(m, d))}</p><button class="gh nx" type="button">몇 군데 눌러서 더 정확하게</button><button class="gh rp" type="button">뼈대선이 다른 사람을 따라갔어요</button></div>` : ''}
+      <p class="note">카메라 한 대로 잰 추정치예요. 촬영 각도에 따라 달라질 수 있어요.${d.metrics.reach_cm ? ' 높이는 10~15cm쯤 차이 날 수 있어요.' : ''}${d.track.reach && m === 'spike' && !d.track.ball ? ' 타점은 공 대신 손 위치로 어림했어요.' : ''}${d.track.reach?.by === 'tall' && d.track.reach.tall ? ` 높이는 네트 대신 저장된 키 ${d.track.reach.tall}cm로 쟀어요.` : ''}${d.left != null ? ` 오늘 새 영상을 ${d.left}번 더 분석할 수 있어요. 같은 영상은 횟수가 줄지 않아요.` : ''}</p>
+      ${fresh ? '<a class="go" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="index.html#diary">배구일기 쓰러 가기</a>' : ''}<button class="gh cl" type="button">닫기</button>`;
+    bd.querySelector('.cl').onclick = close;
+    if (d.next) { bd.querySelector('.nx').onclick = d.next.more; bd.querySelector('.rp').onclick = d.next.fix; }
+    const hs = bd.querySelector('.hs'); if (hs) hs.onclick = () => { const v = Math.round(+bd.querySelector('.ht').value); if (!tallOk(v)) { bd.querySelector('.hm').textContent = '키를 130에서 220 사이 숫자로 적어 주세요.'; return; } hs.disabled = true; d.setTall(v); };
     const go = bd.querySelector('a.go'); if (go) go.onclick = e => { if (window.SvMotion.saving) { e.preventDefault(); (window.showToast || alert)('기록을 저장하는 중이에요. 잠시만요.'); } };
     player(bd, d, T, shots, ev, keys, caps);
   }

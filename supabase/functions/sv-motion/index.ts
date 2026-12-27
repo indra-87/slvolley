@@ -168,6 +168,10 @@ async function prefs(me: Me, b: any) {
     if (!(tall >= 130 && tall <= 220)) return fail("키를 130에서 220 사이 숫자로 적어 주세요.");
     const { error } = await db.from("sv_motion_prefs").upsert({ trainee_id: me.id, tall, updated_at: new Date().toISOString() });
     if (error) { console.error("키 저장 실패", error.message); return fail("키를 저장하지 못했어요.", 500); }
+    if (b.id && b.reach) { // 방금 본 결과에 높이 더하기
+      const { data: row } = await db.from("sv_motion").select("metrics,track").eq("id", Number(b.id) || 0).eq("trainee_id", me.id).maybeSingle(), cm = cleanMetrics({ reach_cm: b.reach.cm }).reach_cm, gy = Number(b.reach.gy);
+      if (row && cm && isFinite(gy)) await db.from("sv_motion").update({ metrics: { ...row.metrics, reach_cm: cm }, track: { ...row.track, reach: { by: "tall", tall, cm, gy } } }).eq("id", Number(b.id)).eq("trainee_id", me.id);
+    }
     return json({ ok: true, tall });
   }
   const { data } = await db.from("sv_motion_prefs").select("tall").eq("trainee_id", me.id).maybeSingle();
@@ -213,7 +217,7 @@ async function simple(me: Me, b: any) {
 async function analyze(me: Me, b: any) {
   const mo = MOTION[b.motion];
   if (!mo) return fail("동작 종류를 확인해 주세요.");
-  const frames = (Array.isArray(b.frames) ? b.frames : []).slice(0, 6).map((f: any) => ({ key: mo.keys.includes(f?.key) ? f.key as string : "", b64: String(f?.image || "").replace(/^data:image\/jpeg;base64,/, "") }))
+  const frames = (Array.isArray(b.frames) ? b.frames : []).slice(0, 6).map((f: any) => ({ key: mo.keys.includes(f?.key) || /^x[1-6]$/.test(f?.key) ? f.key as string : "", rel: Math.max(-5, Math.min(5, Number(f?.rel) || 0)), b64: String(f?.image || "").replace(/^data:image\/jpeg;base64,/, "") }))
     .filter((f: any) => f.key && f.b64.length > 500 && f.b64.length < 700000 && /^[A-Za-z0-9+/=]+$/.test(f.b64));
   if (frames.length < 2) return fail("분석할 장면이 없어요. 다시 시도해 주세요.");
   const track = b.track;
@@ -224,6 +228,7 @@ async function analyze(me: Me, b: any) {
   if (u.stop) return u.stop;
 
   const metrics = cleanMetrics(b.metrics), facts = describe(b.motion, metrics);
+  const named = frames.filter((f: any) => KEY_KO[f.key]); // x1~x6은 타격 앞뒤를 고르게 뽑은 참고 사진
   const prompt = `당신은 초등·중등 교사 대상 배구 연수의 따뜻하고 정확한 배구 코치입니다. 연수생이 "${mo.ko}" 영상을 집에서 돌려 보며 배구일기를 쓰고, 내일 스스로 고쳐 볼 한 가지를 찾으려고 합니다.
 아래에 핵심 순간 사진 ${frames.length}장(시간 순서)과 영상에서 잰 값이 있습니다. 여러 사람이 보이면 사진 한가운데 사람이 분석 대상입니다.
 
@@ -234,7 +239,7 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
 
 [규칙]
 1. 고칠 점(focus)은 딱 하나만 고릅니다. 다칠 위험이 뚜렷하면 그것을 먼저, 아니면 [보는 순서]에서 처음 걸리는 것으로 고릅니다. 모두 좋으면 더 잘하기 위한 도전 하나를 고릅니다.
-2. 잰 값과 사진에서 실제로 보이는 것만 말합니다. 잰 값의 판정을 뒤집지 않습니다. 안 보이거나 흐린 것은 언급하지 않습니다. 잰 값에 없는 숫자를 만들지 않습니다.
+2. 잰 값과 사진에서 실제로 보이는 것만 말합니다. 잰 값의 판정을 뒤집지 않습니다. 안 보이거나 흐린 것은 언급하지 않습니다. 잰 값에 없는 숫자를 만들지 않습니다. 출발이나 점프가 빨랐는지 늦었는지는 잰 값에 있을 때만 말합니다.
 3. 프로 선수 평균이나 표준 각도 같은 기준 수치를 지어내지 않습니다.
 4. 쉬운 존댓말(~해요, ~해 보세요)로 짧게 씁니다. 전문 용어와 영어를 피합니다. 의학적 조언은 하지 않습니다.
 5. 이모지를 쓰지 않습니다.
@@ -248,9 +253,9 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
 - next_points: 그다음에 볼 점 0~2개, 각 한 문장
 - practice_tips: next_points를 고치는 연습 방법, 같은 순서로 같은 개수
 - comment: 격려 한두 문장
-- moments: 사진마다 그 순간의 관찰을 25자 안팎 한 문장으로. key는 ${frames.map((f: any) => `"${f.key}"`).join(", ")}`;
+- moments: 사진마다 그 순간의 관찰을 25자 안팎 한 문장으로. key는 ${named.map((f: any) => `"${f.key}"`).join(", ")}만 씁니다`;
   const parts: unknown[] = [{ text: prompt }];
-  for (const f of frames) parts.push({ text: `[${f.key}] ${KEY_KO[f.key]} 순간` }, { inline_data: { mime_type: "image/jpeg", data: f.b64 } });
+  for (const f of frames) parts.push({ text: KEY_KO[f.key] ? `[${f.key}] ${KEY_KO[f.key]} 순간` : `(참고) ${KEY_KO.hit} ${Math.abs(f.rel).toFixed(2)}초 ${f.rel < 0 ? "전" : "뒤"}` }, { inline_data: { mime_type: "image/jpeg", data: f.b64 } });
 
   let ai;
   try { ai = await gemini(parts); } catch (e) {
@@ -263,10 +268,10 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
   const feedback = {
     level: ["good", "more", "practice"].includes(o.level) ? o.level : "more", good_points: list(o.good_points, 2), focus,
     improve_points: [`${focus.title.replace(/[.\s]+$/, "")}. ${focus.what}`, ...list(o.next_points, 2)], practice_tips: [focus.how, ...list(o.practice_tips, 2)], comment: str(o.comment, 400),
-    moments: (Array.isArray(o.moments) ? o.moments : []).filter((q: any) => frames.some((f: any) => f.key === q?.key)).slice(0, 6).map((q: any) => ({ key: q.key, caption: str(q.caption, 80) })), ai_model: ai.model,
+    moments: (Array.isArray(o.moments) ? o.moments : []).filter((q: any) => named.some((f: any) => f.key === q?.key)).slice(0, 6).map((q: any) => ({ key: q.key, caption: str(q.caption, 80) })), ai_model: ai.model,
   };
 
-  const { data: past } = await db.from("sv_motion").select("metrics,toss_tag,created_at").eq("trainee_id", me.id).eq("motion", b.motion).not("record_id", "is", null).order("created_at", { ascending: false }).limit(30);
+  const { data: past } = await db.from("sv_motion").select("metrics,toss_tag,created_at").eq("trainee_id", me.id).eq("motion", b.motion).neq("id", Number(b.redo) || 0).not("record_id", "is", null).order("created_at", { ascending: false }).limit(30); // redo: 같은 영상을 더 정확하게 다시 볼 때 앞 결과는 비교에서 뺌
   const tag = b.motion === "spike" && ["low", "high"].includes(b.toss_tag) ? b.toss_tag as string : null;
   const { data: row, error } = await db.from("sv_motion").insert({ trainee_id: me.id, motion: b.motion, toss_tag: tag, metrics, feedback, track }).select("id").single();
   if (error) console.error("저장 실패", error.message);
@@ -288,6 +293,7 @@ function compareToss(tag: string | null, m: Record<string, number>, past: any[])
 async function link(me: Me, b: any) {
   const { data: r } = await db.from("vball_records").select("id").eq("id", Number(b.record_id) || 0).eq("trainee_id", me.id).maybeSingle();
   if (!r) return fail("기록을 찾을 수 없어요.", 404);
+  await db.from("sv_motion").delete().eq("record_id", r.id).eq("trainee_id", me.id).neq("id", Number(b.id) || 0); // 더 정확하게 다시 본 결과로 바꿈
   const { data, error } = await db.from("sv_motion").update({ record_id: r.id }).eq("id", Number(b.id) || 0).eq("trainee_id", me.id).is("record_id", null).select("id");
   return error || !data?.length ? fail("연결하지 못했어요.") : json({ ok: true });
 }

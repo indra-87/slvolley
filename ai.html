@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/motion.js?v=4" defer></script>
+<script src="assets/motion.js?v=5" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -1300,15 +1300,25 @@ function runMotion() {
   if (!selectedMotion) { alert("먼저 어떤 동작인지 선택해주세요."); return; }
   if (!window.SvMotion) { showToast("⚠️ 화면을 새로고침한 뒤 다시 해 주세요"); return; }
   document.getElementById("previewVideo").pause();
-  const blob = recordedBlob, mime = recordedMime;
-  SvMotion.open({ blob, motion: selectedMotion, sig: () => videoSig(blob), onClose: showQuota, onResult: (r, frames) => {
+  const blob = recordedBlob, mime = recordedMime; let first = null, saved = Promise.resolve();
+  SvMotion.open({ blob, motion: selectedMotion, sig: () => videoSig(blob), onClose: showQuota, onResult: (r, frames, redo) => {
     const f = r.feedback, data = { score: null, good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: r.id };
-    SvMotion.saving = true;
-    const done = () => { SvMotion.saving = false; };
-    (claimMode ? saveClaimedRecord(data, frames) : saveRecordInBackground(data, frames, blob, mime)).finally(done);
+    SvMotion.saving = (SvMotion.saving || 0) + 1;
+    // 같은 영상을 더 정확하게 다시 보면 새 기록을 만들지 않고 앞 기록을 바꿈
+    saved = saved.then(async () => {
+      if (redo && first && first.record_id) return replaceRecord(first.record_id, data, frames);
+      first = data; return claimMode ? saveClaimedRecord(data, frames) : saveRecordInBackground(data, frames, blob, mime);
+    }).catch(e => console.error(e)).finally(() => { SvMotion.saving--; });
   } });
 }
+async function replaceRecord(recordId, a, frames) {
+  const res = await fetch(SB_URL + "/rest/v1/vball_records?id=eq." + recordId, { method: "PATCH", headers: SB_HEADERS,
+    body: JSON.stringify({ good_points: a.good_points || [], improve_points: a.improve_points || [], practice_tips: a.practice_tips || [], ai_comment: a.comment || "", ai_model: a.ai_model, frames }) });
+  if (!res.ok) { showToast("⚠️ 새 결과를 저장하지 못했어요"); return; }
+  await linkMotion(a, recordId); showToast("✅ 더 정확한 결과로 바꿨어요");
+}
 async function linkMotion(analysis, recordId) {
+  analysis.record_id = recordId;
   if (!analysis.motion_id) return;
   const d = await SvMotion.api("link", { id: analysis.motion_id, record_id: recordId });
   if (!d.ok) console.warn("정밀 분석 연결 실패", d.message);
