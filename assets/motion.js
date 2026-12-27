@@ -122,18 +122,20 @@
   const wake = s => { const w = s.wait || []; s.wait = []; w.forEach(f => f()); };
   // 다시 보기용: 핵심 순간부터 꺼내고, 나머지는 재생하면서 한꺼번에 담고, 빠진 것만 하나씩 채움
   async function fill(v, times, s, first, alive) {
-    const c = document.createElement('canvas'); c.width = s.w; c.height = s.h; const x = c.getContext('2d'), n = times.length, dt = n > 1 ? times[1] - times[0] : 0.033, jobs = [], got = new Set();
+    const c = document.createElement('canvas'); c.width = s.w; c.height = s.h; const x = c.getContext('2d'), n = times.length, dt = n > 1 ? times[1] - times[0] : 0.033, jobs = [], got = new Set(), exact = 'VideoFrame' in window; // 재생 중에는 화면이 한 장면 앞서 그려질 때가 있어, 그려진 장면의 시각을 직접 읽을 수 있는 기기에서만 재생으로 담음
     const keep = i => { got.add(i); jobs.push(new Promise(r => c.toBlob(b => { s.blobs[i] = b; s.done = (s.done || 0) + 1; s.onp?.(s.done / n); wake(s); r(); }, 'image/jpeg', 0.85))); };
     const one = async i => { await seek(v, times[i]); x.drawImage(v, 0, 0, c.width, c.height); keep(i); };
     for (const i of first) { if (!alive()) return; if (!got.has(i)) await one(i); }
-    if (v.requestVideoFrameCallback && n > 12) try {
+    if (exact && v.requestVideoFrameCallback && n > 12) try {
       await seek(v, Math.max(0, times[0] - 0.08));
       await new Promise((res, rej) => {
         const end = setTimeout(res, (times[n - 1] - times[0]) * 1600 + 2500);
-        const cb = (_, m) => {
+        const cb = () => {
           if (!alive()) { clearTimeout(end); return res(); }
-          let drew = false; for (let i = Math.max(0, Math.floor((m.mediaTime - times[0]) / dt) - 1); i < n && times[i] - m.mediaTime < dt * 0.97; i++) if (times[i] - m.mediaTime > -0.002 && !got.has(i)) { if (!drew) { x.drawImage(v, 0, 0, c.width, c.height); drew = true; } keep(i); }
-          if (m.mediaTime >= times[n - 1]) { clearTimeout(end); return res(); }
+          let at; try { const f = new VideoFrame(v); at = f.timestamp / 1e6; let drew = false;
+            for (let i = Math.max(0, Math.floor((at - times[0]) / dt) - 1); i < n && times[i] - at < dt * 0.97; i++) if (times[i] - at > -0.002 && !got.has(i)) { if (!drew) { x.drawImage(f, 0, 0, c.width, c.height); drew = true; } keep(i); }
+            f.close(); } catch (e) { clearTimeout(end); return rej(e); }
+          if (at >= times[n - 1]) { clearTimeout(end); return res(); }
           v.requestVideoFrameCallback(cb);
         };
         v.requestVideoFrameCallback(cb); v.onended = () => { clearTimeout(end); res(); }; v.play().catch(rej);
@@ -143,7 +145,8 @@
     await Promise.all(jobs);
   }
   /* 한 번 본 기록의 장면은 이 기기에 두고 다시 씀 (최근 12개, 30일) */
-  const idb = () => new Promise((res, rej) => { const q = indexedDB.open('sv_motion', 1); q.onupgradeneeded = () => q.result.createObjectStore('shots', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  const idb = () => new Promise((res, rej) => { const q = indexedDB.open('sv_motion', 2); q.onupgradeneeded = () => { const d = q.result; if (d.objectStoreNames.contains('shots')) d.deleteObjectStore('shots'); d.createObjectStore('shots', { keyPath: 'id' }); }; // 2: 장면이 어긋나게 담겼을 수 있는 예전 보관분을 버림
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   const run1 = (st, f) => new Promise((res, rej) => { const q = f(st); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   async function cache(mode, f) { try { const d = await idb(); try { return await f(d.transaction('shots', mode).objectStore('shots')); } finally { d.close(); } } catch (e) { console.warn('장면 보관 안 됨', e); return null; } }
   const cacheGet = id => cache('readonly', st => run1(st, q => q.get(id)));
@@ -203,9 +206,10 @@
   }
   // anchors: { 장면번호: 짚은 사람 }. 짚은 장면에서 앞뒤로 따라가고, 두 번 이상 짚었으면 사이에서 가장 자연스럽게 이어 붙임
   async function soft(lm, c, f) { // 잠시 기준을 낮춰 흐린 사람도 찾기
-    const set = v => lm.setOptions({ minPoseDetectionConfidence: v, minPosePresenceConfidence: v });
-    await set(c); try { return await f(); } finally { await set(0.3); }
+    await conf(lm, c); try { return await f(); } finally { await conf(lm, 0.3); }
   }
+  const LOW = 0.12;
+  async function conf(lm, v) { if ((lm._c ?? 0.3) === v) return; lm._c = v; await lm.setOptions({ minPoseDetectionConfidence: v, minPosePresenceConfidence: v }); }
   const grow = (b, p) => { const d = Math.max(b.w, b.h) * p; return { x: b.x - d, y: b.y - d, w: b.w + 2 * d, h: b.h + 2 * d }; };
   const boxOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) });
   async function findIn(lm, img, bx) { // 네모 안의 사람: 크기와 자리를 바꾸고 밝게도 해 보며 찾기
@@ -245,15 +249,17 @@
     const n = shots.blobs.length, ks = Object.keys(anchors).map(Number).sort((a, b) => a - b), out = new Array(n).fill(null); let done = 0;
     const total = ks.length ? ks[0] + (n - 1 - ks[ks.length - 1]) + 2 * (ks[ks.length - 1] - ks[0]) : 1;
     ks.forEach(k => { out[k] = anchors[k].pts ? { ...anchors[k], cost: 0 } : null; }); // 범위만 표시한 장면은 자리만 알려 주는 길잡이
+    const area = p => { if (p.box) return p.box; const X = p.pts.map(q => q[0]), Y = p.pts.map(q => q[1]), x = Math.min(...X), y = Math.min(...Y); return grow({ x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y }, 0.06); };
     async function go(i0, end, step) {
-      const first = anchors[i0], res = {}; const goal = anchors[end]; let last = first, lastI = i0, vel = [0, 0], miss = 0, len = first.len, tone = first.tone, sure = !!first.pts;
+      const first = anchors[i0], goal = anchors[end], res = {}, boxed = !!(first.box || goal?.box); await conf(lm, boxed ? LOW : 0.3); // 기준은 네모로 표시한 구간에서만 낮춤
+      let last = first, lastI = i0, vel = [0, 0], miss = 0, len = first.len, tone = first.tone, sure = !!first.pts;
       for (let i = i0 + step; i !== end; i += step) {
         if (!alive()) return null;
         const img = await pic(shots, i);
-        let only = null; if (first.box && goal?.box) { const f = (i - i0) / (end - i0), A = first.box, B = goal.box, m = q => A[q] + (B[q] - A[q]) * f; only = grow({ x: m('x'), y: m('y'), w: m('w'), h: m('h') }, 0.06 + 0.12 * Math.sin(Math.PI * f)); } // 앞뒤 네모를 이은 범위 안만 봄
+        let only = null; if (boxed && goal) { const f = (i - i0) / (end - i0), A = area(first), B = area(goal), m = q => A[q] + (B[q] - A[q]) * f; only = grow({ x: m('x'), y: m('y'), w: m('w'), h: m('h') }, 0.06 + 0.12 * Math.sin(Math.PI * f)); } // 앞뒤 네모를 이은 범위 안만 봄
         else if (first.box && !goal && miss < 6) only = grow({ ...first.box, x: first.box.x + last.hip[0] - first.hip[0], y: first.box.y + last.hip[1] - first.hip[1] }, 0.15);
         const g = miss + 1; let px = last.hip[0] + vel[0] * Math.min(g, 5), py = last.hip[1] + vel[1] * Math.min(g, 5), best = null;
-        if (goal && miss >= 2) { const f = (i - lastI) / (end - lastI); px = last.hip[0] + (goal.hip[0] - last.hip[0]) * f; py = last.hip[1] + (goal.hip[1] - last.hip[1]) * f; } // 놓쳤으면 다음 표시 쪽으로 가며 찾기
+        if (boxed && goal && miss >= 2) { const f = (i - lastI) / (end - lastI); px = last.hip[0] + (goal.hip[0] - last.hip[0]) * f; py = last.hip[1] + (goal.hip[1] - last.hip[1]) * f; } // 놓쳤으면 다음 표시 쪽으로 가며 찾기
         const look = (side, ox = 0, wide = 0, oy = 0) => { for (const p of detectIn(lm, img, px + ox, py - len * 0.12 + oy, side, null, only)) {
           const d = dist(p.hip, [px, py]) / len, sc = Math.abs(Math.log(p.len / len)), tg = toneGap(p.tone, tone);
           if (d > 0.35 + 0.08 * miss + wide || sc > 0.45 || (wide && tg > 0.1) || (wide > 1 && (tg > 0.075 || p.vis < 0.6))) continue;
@@ -633,17 +639,23 @@
       else { crowd = all.length ? all : null; st.textContent = all.length ? `${all.length}명이 보여요. 본인을 눌러 주세요.` : "본인을 눌러 주세요. 안 되면 '네모로 감싸기'를 써 보세요."; }
       ui(); paint();
     })();
-    return new Promise((res, rej) => { go.onclick = () => { touched = true; run(o, mo, bd, lm, shots, base, A, alive, mode).then(res, rej); }; });
+    return new Promise((res, rej) => { go.onclick = () => { touched = true; run(o, mo, bd, lm, shots, base, A, alive, mode, back).then(res, rej); }; });
   }
 
   // 가장 오래 놓친 구간의 한가운데 (0.15초보다 짧으면 없음)
   function gapOf(q) { let b = null, L = 0, s = -1; for (let i = 0; i <= q.length; i++) { if (i < q.length && !q[i]) { if (s < 0) s = i; } else if (s >= 0) { if (i - s > L) { L = i - s; b = (s + i - 1) >> 1; } s = -1; } } return L > 4 ? b : null; }
-  async function run(o, mo, bd, lm, shots, base, anchors, alive, mode) {
-    root._busy = true;
-    const follow = pr => track(lm, shots, anchors, pr, alive), hard = Object.values(anchors).some(p => p.box); // 네모를 썼으면 흐린 사람이라 기준을 낮춰 따라감
-    const pr = progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), raw = hard ? await soft(lm, 0.12, () => follow(pr)) : await follow(pr); if (!raw) return;
+  async function run(o, mo, bd, lm, shots, base, anchors, alive, mode, back) {
+    root._busy = true; const was = back && base.T, share = T => T.q.reduce((s, q) => s + q, 0) / T.q.length;
+    const raw = await track(lm, shots, anchors, progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), alive).finally(() => conf(lm, 0.3)); if (!raw) return;
     const T = { t: base.t, dt: base.dt, ...clean(raw) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; base.T = T;
+    if (was && share(was) > seen + 0.03) { // 다시 짚었는데 전보다 못 따라갔으면 앞 결과를 덮어쓰기 전에 물어봄
+      const go2 = await new Promise(r => {
+        bd.innerHTML = `<h2>이번에는 전보다 덜 따라갔어요</h2><p>본인을 찾은 장면이 전에는 ${Math.round(share(was) * 100)}%, 이번에는 ${Math.round(seen * 100)}%예요. 전에 다른 사람을 따라갔던 것이면 이번 것을 쓰세요.</p><button class="go" type="button">전 결과 그대로 두기</button><button class="gh" type="button">이번 것으로 바꾸기</button>`;
+        bd.querySelector('.go').onclick = () => r(false); bd.querySelector('.gh').onclick = () => r(true);
+      });
+      if (!alive()) return; if (!go2) { base.T = was; return back(); }
+    }
     if (seen < 0.35) { // 짚은 것은 그대로 두고 더 짚게 함
       bd.innerHTML = `<h2>본인을 ${Math.round(seen * 100)}% 장면에서만 찾았어요</h2><p>'네모로 감싸기'로 서너 장면을 더 표시하면 이어질 수 있어요. 그래도 안 되면 간단분석을 쓰거나, 옆에서 온몸이 나오게 다시 찍어 주세요.</p><button class="go" type="button">몇 장면 더 표시하기</button><button class="gh" type="button">닫기</button>`;
       bd.querySelector('.gh').onclick = close; return new Promise((res, rej) => { bd.querySelector('.go').onclick = () => person(o, mo, bd, lm, shots, base, anchors, alive, null, mode).then(res, rej); });
