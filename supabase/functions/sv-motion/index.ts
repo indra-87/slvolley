@@ -2,7 +2,7 @@
 // 관절 찾기와 숫자 계산은 연수생 기기에서 끝내고, 여기서는 핵심 순간 사진(최대 6장)과 숫자로 AI 피드백 글만 만듭니다.
 // 요청: POST { action: "analyze" | "link" | "get" | "list", ... }  /  Authorization: Bearer <sv 토큰>
 // 하루 횟수: 연수생 DAILY, 강사 DAILY_I (한국 시간 기준, AI 오류면 되돌림)
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { db, readToken } from "./auth.ts";
 
 const DAILY = 5, DAILY_I = 30;
 const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
@@ -16,34 +16,10 @@ const json = (d: unknown, s = 200) =>
   new Response(JSON.stringify(d), { status: s, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
 const fail = (message: string, s = 400) => json({ ok: false, message }, s);
 
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const db = createClient(Deno.env.get("SUPABASE_URL")!, SERVICE_KEY, { auth: { persistSession: false } });
-const SECRET = Deno.env.get("SV_TOKEN_SECRET") || SERVICE_KEY; // sv-api 와 같아야 함
 const INSTRUCTOR = "강사";
 const str = (x: unknown, n = 200) => String(x ?? "").trim().slice(0, n);
 const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); // KST
 const within = (ends?: string | null) => !ends || today() <= ends;
-
-/* 토큰 확인 (sv-api 의 readToken 과 같은 방식) */
-const enc = new TextEncoder();
-let keyP: Promise<CryptoKey> | null = null;
-const hkey = () => keyP ??= crypto.subtle.importKey("raw", enc.encode("sv:" + SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const unb64u = (s: string) => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-async function sign(p: string) { return b64u(await crypto.subtle.sign("HMAC", await hkey(), enc.encode(p))); }
-type Tok = { r: "t" | "i" | "a"; id: number | null; n: string; e: number };
-async function readToken(req: Request): Promise<Tok | null> {
-  const [p, s] = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").split(".");
-  if (!p || !s) return null;
-  const good = await sign(p);
-  if (good.length !== s.length) return null;
-  let diff = 0; for (let i = 0; i < s.length; i++) diff |= good.charCodeAt(i) ^ s.charCodeAt(i);
-  if (diff) return null;
-  try {
-    const o = JSON.parse(decodeURIComponent(escape(unb64u(p)))) as Tok;
-    return o.e > Date.now() ? o : null;
-  } catch { return null; }
-}
 
 type Me = { id: number; name: string; batch: string; active: boolean; enabled_override: boolean | null };
 async function whoami(req: Request): Promise<Me | null> {
@@ -78,7 +54,7 @@ const MOTION: Record<string, { ko: string; look: string; keys: string[] }> = {
 const KEY_KO: Record<string, string> = { toss: "토스(공이 손을 떠남)", start: "출발", takeoff: "도약", cock: "팔 당김", hit: "타격(공 닿음)", land: "착지", ready: "준비", follow: "마무리" };
 const RANGE: Record<string, [number, number]> = {
   peak_diff: [-0.6, 0.6], toss_start: [-2, 3], toss_takeoff: [-1, 4], toss_hit: [0, 5], airtime: [0.1, 1.1], jump_cm: [1, 150], jump_v: [0.3, 6],
-  hit_elbow: [0, 180], land_knee: [0, 180], hit_knee: [0, 180], ext_elbow: [0, 180], ball_front: [-2, 2], arm_back: [-1, 1], lean: [-90, 90],
+  hit_elbow: [0, 180], land_knee: [0, 180], hit_knee: [0, 180], ext_elbow: [0, 180], ball_front: [-2, 2], arm_back: [-1, 1], lean: [-90, 90], reach_cm: [140, 400], net_cm: [200, 230],
 };
 function cleanMetrics(x: any) {
   const o: Record<string, number> = {};
@@ -87,6 +63,10 @@ function cleanMetrics(x: any) {
 }
 function describe(motion: string, m: Record<string, number>) {
   const L: string[] = [], n = (v: number) => Math.abs(v).toFixed(2);
+  if (m.reach_cm != null && m.net_cm) {
+    const r5 = (v: number) => Math.round(v / 5) * 5, g = r5(m.reach_cm - m.net_cm);
+    L.push(`${motion === "block" ? "블로킹 손끝 높이" : "타점 높이(공을 맞힌 높이)"}: 약 ${r5(m.reach_cm)}cm, 네트(${m.net_cm}cm)${g > 0 ? `보다 약 ${g}cm 위` : g < 0 ? `보다 약 ${-g}cm 아래` : "와 거의 같은 높이"} (10~15cm 오차가 있는 추정값. 키와 점프력에 따라 다르므로 높다 낮다로 평가하지 않음)`);
+  }
   if (m.peak_diff != null) {
     if (m.peak_diff > 0.07) L.push(`타격 시점: 점프 최고점을 지나 ${n(m.peak_diff)}초 뒤, 내려오면서 맞음 → 점프가 공보다 빨랐음 (출발이나 도약을 조금 늦춰야 함)`);
     else if (m.peak_diff < -0.07) L.push(`타격 시점: 점프 최고점보다 ${n(m.peak_diff)}초 앞, 올라가면서 맞음 → 점프가 공보다 늦었음 (출발이나 도약을 조금 당겨야 함)`);
