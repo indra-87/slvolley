@@ -647,7 +647,7 @@
   async function run(o, mo, bd, lm, shots, base, anchors, alive, mode, back) {
     root._busy = true; const was = back && base.T, share = T => T.q.reduce((s, q) => s + q, 0) / T.q.length;
     const raw = await track(lm, shots, anchors, progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), alive).finally(() => conf(lm, 0.3)); if (!raw) return;
-    const T = { t: base.t, dt: base.dt, ...clean(raw) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
+    const T = { t: base.t, dt: base.dt, ...(raw.some(Boolean) ? clean(raw) : { pts: raw.map(() => KEEP.map(() => [-99, -99, 0])), q: raw.map(() => 0) }) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; base.T = T;
     if (was && share(was) > seen + 0.03) { // 다시 짚었는데 전보다 못 따라갔으면 앞 결과를 덮어쓰기 전에 물어봄
       const go2 = await new Promise(r => {
