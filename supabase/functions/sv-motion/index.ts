@@ -1,10 +1,11 @@
 // 슬기로운 배구생활 · 움직임 정밀 분석 API (sv-motion)
 // 관절 찾기와 숫자 계산은 연수생 기기에서 끝내고, 여기서는 핵심 순간 사진(최대 6장)과 숫자로 AI 피드백 글만 만듭니다.
-// 요청: POST { action: "analyze" | "link" | "get" | "list", ... }  /  Authorization: Bearer <sv 토큰>
-// 하루 횟수: 연수생 DAILY, 강사 DAILY_I (한국 시간 기준, AI 오류면 되돌림)
+// 요청: POST { action: "analyze"(정밀) | "simple"(글로만) | "quota" | "link" | "get" | "list", ... }  /  Authorization: Bearer <sv 토큰>
+// 하루 횟수: 정밀과 간단을 합쳐 연수생 DAILY, 강사 DAILY_I (한국 시간 기준, AI 오류면 되돌림)
+// 전에 분석한 영상은 횟수를 쓰지 않음. 비용 보호용으로 하루 전체 요청은 CAP, CAP_I 까지
 import { db, readToken } from "./auth.ts";
 
-const DAILY = 5, DAILY_I = 30;
+const DAILY = 10, DAILY_I = 30, CAP = 30, CAP_I = 60;
 const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
 
 const CORS = {
@@ -96,7 +97,7 @@ const SCHEMA = {
     moments: { type: "ARRAY", items: { type: "OBJECT", required: ["key", "caption"], properties: { key: S, caption: S } } },
   },
 };
-async function gemini(parts: unknown[]) {
+async function gemini(parts: unknown[], schema: unknown = SCHEMA, good: (o: any) => boolean = (o) => !!o?.focus?.title) {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) throw new Error("AI 키가 설정되어 있지 않아요.");
   let last = "";
@@ -104,17 +105,96 @@ async function gemini(parts: unknown[]) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, signal: AbortSignal.timeout(45000),
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000, responseMimeType: "application/json", responseSchema: SCHEMA } }),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000, responseMimeType: "application/json", responseSchema: schema } }),
       });
       const d = await r.json();
       if (!r.ok) { last = `${model} ${r.status} ${d?.error?.message || ""}`; console.log(last); if (r.status === 429 || r.status >= 500) { await new Promise((q) => setTimeout(q, 1200)); continue; } break; }
       const t = (d?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || "").join("");
       const o = JSON.parse(t.replace(/```json|```/g, "").trim());
-      if (o?.focus?.title) return { out: o, model, usage: d.usageMetadata };
+      if (good(o)) return { out: o, model, usage: d.usageMetadata };
       last = "빈 응답";
     } catch (e) { last = String(e); console.log(model, last); }
   }
   throw new Error(last);
+}
+
+/* ---------------- 하루 횟수와 같은 영상 알아보기 ---------------- */
+type Sig = { sha: string; dur: number; look: string };
+function cleanSig(x: any): Sig | null {
+  const sha = /^[0-9a-f]{64}$/.test(x?.sha) ? x.sha as string : "", look = /^[0-9a-f]{192}$/.test(x?.look) ? x.look as string : "", dur = typeof x?.dur === "number" && x.dur > 0 && x.dur < 600 ? x.dur : 0;
+  return sha || (look && dur) ? { sha, dur, look } : null;
+}
+const bits = (n: number) => { let c = 0; while (n) { c += n & 1; n >>= 1; } return c; };
+function sameVideo(a: Sig, v: any) {
+  if (a.sha && a.sha === v.sha) return true;
+  if (!a.look || !v.look || a.look.length !== v.look.length || !a.dur || Math.abs(a.dur - v.dur) > 0.06) return false;
+  let d = 0; for (let i = 0; i < a.look.length; i++) d += bits(parseInt(a.look[i], 16) ^ parseInt(v.look[i], 16));
+  return d <= a.look.length * 4 * 0.1; // 밝기 무늬가 90% 넘게 같으면 같은 영상
+}
+async function seenBefore(me: Me, sig: Sig | null) {
+  if (!sig) return false;
+  const { data } = await db.from("sv_motion_videos").select("sha,dur,look").eq("trainee_id", me.id).order("created_at", { ascending: false }).limit(400);
+  return (data || []).some((v: any) => sameVideo(sig, v));
+}
+const limits = (me: Me) => me.batch === INSTRUCTOR ? { limit: DAILY_I, cap: CAP_I } : { limit: DAILY, cap: CAP };
+async function usedToday(me: Me) {
+  const { data } = await db.from("sv_motion_usage").select("used,calls").eq("trainee_id", me.id).eq("date", today()).maybeSingle();
+  return data || { used: 0, calls: 0 };
+}
+// 한 번 쓰기: 되면 { left, undo, done }, 안 되면 안내 글
+async function spend(me: Me, sig: Sig | null) {
+  const { limit, cap } = limits(me), day = today(), same = await seenBefore(me, sig);
+  const { data: used, error } = await db.rpc("sv_motion_use", { p_trainee: me.id, p_date: day, p_limit: limit, p_cap: cap, p_same: same });
+  if (error) { console.error("횟수 기록 실패", error.message); return { stop: fail("잠시 후 다시 해 주세요.", 500) }; }
+  if (used == null) {
+    const u = await usedToday(me);
+    return { stop: u.used >= limit && !same ? fail(`오늘 영상 분석 ${limit}번을 모두 썼어요. 전에 분석한 영상은 다시 볼 수 있고, 새 영상은 내일 할 수 있어요.`, 429) : fail("오늘은 분석을 너무 많이 했어요. 내일 다시 해 주세요.", 429) };
+  }
+  return {
+    left: Math.max(0, limit - used), same,
+    undo: async () => { await db.rpc("sv_motion_unuse", { p_trainee: me.id, p_date: day, p_same: same }); },
+    done: async () => { if (sig && !same) await db.from("sv_motion_videos").insert({ trainee_id: me.id, sha: sig.sha || null, dur: sig.dur || null, look: sig.look || null }); },
+  };
+}
+async function quota(me: Me, b: any) {
+  const [u, same] = await Promise.all([usedToday(me), seenBefore(me, cleanSig(b.sig))]), { limit } = limits(me);
+  return json({ ok: true, limit, left: Math.max(0, limit - u.used), same });
+}
+
+/* ---------------- 간단분석 (고르게 뽑은 사진 6장 → 글로만) ---------------- */
+const SIMPLE = {
+  type: "OBJECT", required: ["score", "good_points", "improve_points", "practice_tips", "comment"],
+  properties: { score: { type: "INTEGER" }, good_points: A(1, 2), improve_points: A(1, 2), practice_tips: A(1, 2), comment: S },
+};
+async function simple(me: Me, b: any) {
+  const mo = MOTION[b.motion];
+  if (!mo) return fail("동작 종류를 확인해 주세요.");
+  const frames = (Array.isArray(b.frames) ? b.frames : []).slice(0, 6).map((f: any) => ({ time: Number(f?.time) || 0, b64: String(f?.image || "").replace(/^data:image\/jpeg;base64,/, "") }))
+    .filter((f: any) => f.b64.length > 500 && f.b64.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(f.b64));
+  if (!frames.length) return fail("분석할 장면이 없어요. 다시 시도해 주세요.");
+  if (!(await aiOpen(me))) return fail("지금은 AI 동작 분석을 쓸 수 없는 기간이에요.", 403);
+  const u = await spend(me, cleanSig(b.sig));
+  if (u.stop) return u.stop;
+  const prompt = `당신은 20년 경력의 배구 전문 코치입니다. 아래 이미지는 연수생이 "${mo.ko}" 동작을 하는 영상에서 처음부터 끝까지 시간 순서대로 고르게 뽑은 ${frames.length}장의 연속 사진입니다.
+사진을 시간 순서대로 보고 자세, 타이밍, 무게중심 이동, 팔과 손 동작을 평가하세요.
+- 시간을 말할 때는 "7~8초 구간에서"처럼 1초 단위로 여유 있게 말합니다. 여러 사진에 걸친 습관은 "전반적으로"처럼 말합니다. 사진 사이의 일은 추측하지 않습니다.
+- 보이는 것만 말하고, 쉬운 존댓말로 짧게 씁니다. 이모지는 쓰지 않습니다.
+[쓸 내용]
+- score: 0~100 종합 점수
+- good_points: 잘한 점, 칭찬 위주로 각 한 문장
+- improve_points: 고칠 점, 어떤 문제가 보이는지만 각 한 문장
+- practice_tips: improve_points를 고치는 구체적인 연습 방법, 같은 순서로 각 한두 문장
+- comment: 격려하는 종합 코멘트 한두 문장`;
+  const parts: unknown[] = [{ text: prompt }];
+  for (const f of frames) parts.push({ text: `[촬영 시작 후 ${f.time}초]` }, { inline_data: { mime_type: "image/jpeg", data: f.b64 } });
+  let ai;
+  try { ai = await gemini(parts, SIMPLE, (o) => Array.isArray(o?.good_points) && Array.isArray(o?.improve_points)); } catch (e) {
+    console.error("AI 실패", String(e)); await u.undo!();
+    return fail("AI 코치가 지금 답하지 못했어요. 횟수는 줄지 않았어요. 잠시 후 다시 해 주세요.", 502);
+  }
+  await u.done!(); console.log("사용량(간단)", ai.model, JSON.stringify(ai.usage || {}));
+  const o = ai.out, list = (x: unknown) => (Array.isArray(x) ? x : []).slice(0, 2).map((v) => str(v, 400)).filter(Boolean), sc = Math.round(Number(o.score));
+  return json({ ok: true, score: sc >= 0 && sc <= 100 ? sc : null, good_points: list(o.good_points), improve_points: list(o.improve_points), practice_tips: list(o.practice_tips), comment: str(o.comment, 400), ai_model: ai.model, left: u.left });
 }
 
 async function analyze(me: Me, b: any) {
@@ -127,10 +207,8 @@ async function analyze(me: Me, b: any) {
   if (!track || !Array.isArray(track.t) || !Array.isArray(track.p) || JSON.stringify(track).length > 400000) return fail("움직임 기록이 올바르지 않아요. 다시 시도해 주세요.");
   if (!(await aiOpen(me))) return fail("지금은 AI 동작 분석을 쓸 수 없는 기간이에요.", 403);
 
-  const limit = me.batch === INSTRUCTOR ? DAILY_I : DAILY, day = today();
-  const { data: used, error: ue } = await db.rpc("sv_motion_take", { p_trainee: me.id, p_date: day, p_limit: limit });
-  if (ue) return fail("잠시 후 다시 해 주세요.", 500);
-  if (used == null) return fail(`오늘 정밀 분석 ${limit}번을 모두 썼어요. 내일 다시 할 수 있어요.`, 429);
+  const u = await spend(me, cleanSig(b.sig));
+  if (u.stop) return u.stop;
 
   const metrics = cleanMetrics(b.metrics), facts = describe(b.motion, metrics);
   const prompt = `당신은 초등·중등 교사 대상 배구 연수의 따뜻하고 정확한 배구 코치입니다. 연수생이 "${mo.ko}" 영상을 집에서 돌려 보며 배구일기를 쓰고, 내일 스스로 고쳐 볼 한 가지를 찾으려고 합니다.
@@ -163,10 +241,10 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
 
   let ai;
   try { ai = await gemini(parts); } catch (e) {
-    console.error("AI 실패", String(e)); await db.rpc("sv_motion_refund", { p_trainee: me.id, p_date: day });
+    console.error("AI 실패", String(e)); await u.undo!();
     return fail("AI 코치가 지금 답하지 못했어요. 횟수는 줄지 않았어요. 잠시 후 다시 해 주세요.", 502);
   }
-  console.log("사용량", ai.model, JSON.stringify(ai.usage || {}));
+  await u.done!(); console.log("사용량", ai.model, JSON.stringify(ai.usage || {}));
   const o = ai.out, list = (x: unknown, n: number) => (Array.isArray(x) ? x : []).slice(0, n).map((v) => str(v, 400)).filter(Boolean);
   const focus = { title: str(o.focus.title, 60), what: str(o.focus.what, 400), how: str(o.focus.how, 400) };
   const feedback = {
@@ -179,7 +257,7 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
   const tag = b.motion === "spike" && ["low", "high"].includes(b.toss_tag) ? b.toss_tag as string : null;
   const { data: row, error } = await db.from("sv_motion").insert({ trainee_id: me.id, motion: b.motion, toss_tag: tag, metrics, feedback, track }).select("id").single();
   if (error) console.error("저장 실패", error.message);
-  return json({ ok: true, id: row?.id ?? null, feedback, left: Math.max(0, limit - used), prev: past?.[0] ? { metrics: past[0].metrics, at: past[0].created_at } : null, compare: compareToss(tag, metrics, past || []) });
+  return json({ ok: true, id: row?.id ?? null, feedback, left: u.left, prev: past?.[0] ? { metrics: past[0].metrics, at: past[0].created_at } : null, compare: compareToss(tag, metrics, past || []) });
 }
 // 낮은 토스와 높은 토스에서 출발을 다르게 했는지
 function compareToss(tag: string | null, m: Record<string, number>, past: any[]) {
@@ -231,6 +309,8 @@ Deno.serve(async (req) => {
     const me = await whoami(req);
     if (!me) return fail("다시 로그인해 주세요.", 401);
     if (b.action === "analyze") return await analyze(me, b);
+    if (b.action === "simple") return await simple(me, b);
+    if (b.action === "quota") return await quota(me, b);
     if (b.action === "link") return await link(me, b);
     if (b.action === "list") return await list(me);
     if (b.action === "get") return await get(me, b);

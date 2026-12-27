@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/motion.js?v=2" defer></script>
+<script src="assets/motion.js?v=3" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -54,6 +54,9 @@ body{font-family:'IBM Plex Sans KR','Noto Sans KR',sans-serif;background:var(--b
 .motion-btn{border:2px solid var(--line);border-radius:16px;background:#fff;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:700;font-size:13px;transition:all .15s}
 .motion-btn.sel{border-color:var(--navy);background:var(--yellow-l);color:var(--navy)}
 .motion-btn .em{font-size:26px}
+.way-btn{border:2px solid var(--line);border-radius:14px;background:#fff;padding:11px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:14px;color:var(--text)}
+.way-btn b{font-weight:700}.way-btn span{font-size:12px;color:var(--text-dim)}
+.way-btn[aria-checked=true]{border-color:var(--navy);background:var(--yellow-l)}
 .spinner{width:34px;height:34px;border:4px solid #E3E8F1;border-top-color:var(--navy);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .pulse-dot{width:9px;height:9px;border-radius:50%;background:#EF4444;animation:pulse 1s ease-in-out infinite}
@@ -228,14 +231,18 @@ header .hlogo{width:36px;height:36px;flex:none}
       <div class="grid grid-cols-2 gap-2.5 mt-2.5" id="recordingButtons" style="display:none">
         <button id="btnStopRecord" class="btn py-3 text-[13.5px] font-bold col-span-2" style="background:#DC2626;color:#fff;border-radius:14px"><i class="fa-solid fa-stop mr-1.5"></i>촬영 종료</button>
       </div>
-      <div class="grid grid-cols-3 gap-2 mt-2.5" id="previewButtons" style="display:none">
+      <div class="grid grid-cols-2 gap-2 mt-2.5" id="previewButtons" style="display:none">
         <button id="btnRetake" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-rotate-left mr-1"></i>다시 촬영</button>
-        <button id="btnAnalyze" class="btn btn-primary btn-ai py-3 text-[12.5px]"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI 피드백</button>
         <button id="btnSaveLibraryPersonal" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-box-archive mr-1"></i>영상 저장</button>
       </div>
-      <div id="motionRow" style="display:none">
-        <button id="btnMotion" class="btn btn-primary w-full py-3.5 text-[14.5px] mt-2.5"><i class="fa-solid fa-person-running mr-1.5"></i>움직임 정밀 분석</button>
-        <p class="text-[12px] mt-2 leading-relaxed" style="color:var(--text-dim)">뼈대선이 움직임을 따라가며 타이밍과 각도를 재고, 고칠 점 한 가지를 알려줘요. 하루 5번까지 할 수 있어요.</p>
+      <div id="analyzeRow" style="display:none">
+        <div class="text-[14px] font-extrabold mt-4 mb-2">3. 분석 방법을 고르세요</div>
+        <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="분석 방법">
+          <button type="button" class="btn way-btn" role="radio" data-way="motion"><b><i class="fa-solid fa-person-running mr-1"></i>동작 정밀분석</b><span>뼈대선, 타이밍, 각도, 높이</span></button>
+          <button type="button" class="btn way-btn" role="radio" data-way="simple"><b><i class="fa-solid fa-comment-dots mr-1"></i>간단분석</b><span>글로만 빠르게</span></button>
+        </div>
+        <button id="btnStartAi" class="btn btn-primary btn-ai w-full py-3.5 text-[15px] mt-2.5"><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>AI 분석 시작</button>
+        <p id="quotaText" class="text-[12.5px] mt-2 leading-relaxed text-center" style="color:var(--text-dim);min-height:20px" aria-live="polite"></p>
       </div>
     </div>
 
@@ -598,11 +605,14 @@ function bindEvents() {
   document.getElementById("btnRecord").addEventListener("click", startCountdownAndRecord);
   document.getElementById("btnStopRecord").addEventListener("click", stopRecordingNow);
   document.getElementById("btnRetake").addEventListener("click", resetToCamera);
-  document.getElementById("btnAnalyze").addEventListener("click", runAnalysis);
-  document.getElementById("btnMotion").addEventListener("click", runMotion);
-  // 정밀 분석 버튼은 [AI 피드백] 버튼 줄이 보일 때만 함께 보임
-  const pv = document.getElementById("previewButtons"), syncMotion = () => { document.getElementById("motionRow").style.display = pv.style.display === "none" ? "none" : "block"; };
-  new MutationObserver(syncMotion).observe(pv, { attributes: true, attributeFilter: ["style"] }); syncMotion();
+  document.querySelectorAll(".way-btn").forEach(b => b.addEventListener("click", () => setWay(b.dataset.way)));
+  setWay("motion"); // 기본은 동작 정밀분석
+  document.getElementById("btnStartAi").addEventListener("click", () => analyzeWay === "simple" ? runAnalysis() : runMotion());
+  // 분석 방법 고르기는 영상이 준비되어 [다시 촬영] 줄이 보일 때 함께 보임
+  const pv = document.getElementById("previewButtons"), syncRow = () => {
+    const on = pv.style.display !== "none"; document.getElementById("analyzeRow").style.display = on ? "block" : "none"; if (on) setTimeout(showQuota, 0);
+  };
+  new MutationObserver(syncRow).observe(pv, { attributes: true, attributeFilter: ["style"] }); syncRow();
   document.getElementById("btnRefreshHistory").addEventListener("click", loadHistory);
   document.getElementById("btnExportPdf").addEventListener("click", () => {
     const rows = historyRows.filter(matchesFilter);
@@ -1238,17 +1248,12 @@ async function runAnalysis() {
   document.getElementById("resultCard").style.display = "block";
   document.getElementById("loadingBox").style.display = "flex";
   document.getElementById("resultBody").style.display = "none";
-  document.getElementById("btnAnalyze").disabled = true;
+  document.getElementById("btnStartAi").disabled = true;
 
   try {
     const frames = await extractFrames(recordedBlob);
-    const res = await fetch(EDGE_URL + "?action=analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY },
-      body: JSON.stringify({ motion_type: selectedMotion, frames, trainee_id: session ? session.id : null })
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.error || "분석 서버 오류");
+    const data = await SvMotion.api("simple", { motion: selectedMotion, frames, sig: await videoSig(recordedBlob) });
+    if (!data.ok) throw new Error(data.message || "분석 서버 오류");
 
     lastAnalysis = { ...data, frames };
     renderResult(data);
@@ -1262,14 +1267,33 @@ async function runAnalysis() {
 
   } catch (e) {
     document.getElementById("resultCard").style.display = "none";
-    alert("AI 분석 중 오류가 발생했습니다: " + e.message);
+    alert(e.message);
   } finally {
     document.getElementById("loadingBox").style.display = "none";
-    document.getElementById("btnAnalyze").disabled = false;
+    document.getElementById("btnStartAi").disabled = false;
+    showQuota();
   }
 }
 
 /* ===================== 움직임 정밀 분석 (assets/motion.js, 서버 sv-motion) ===================== */
+let analyzeWay = "motion";
+function setWay(w) {
+  analyzeWay = w;
+  document.querySelectorAll(".way-btn").forEach(b => b.setAttribute("aria-checked", String(b.dataset.way === w)));
+}
+// 영상 지문: 같은 영상을 다시 분석할 때 횟수를 쓰지 않으려고 만듦 (영상마다 한 번만 계산)
+const sigCache = new WeakMap();
+function videoSig(blob) {
+  if (!sigCache.has(blob)) sigCache.set(blob, SvMotion.sign(blob).catch(() => null));
+  return sigCache.get(blob);
+}
+async function showQuota() {
+  const el = document.getElementById("quotaText"), blob = recordedBlob;
+  if (!blob || !window.SvMotion) { el.textContent = ""; return; }
+  const q = await SvMotion.api("quota", { sig: await videoSig(blob) });
+  if (blob !== recordedBlob) return;
+  el.textContent = !q.ok ? "" : q.same ? "전에 분석한 영상이라 횟수가 줄지 않아요." : q.left ? `오늘 새 영상을 ${q.left}번 더 분석할 수 있어요.` : `오늘 ${q.limit}번을 모두 썼어요. 새 영상은 내일 분석할 수 있어요.`;
+}
 function runMotion() {
   if (!recordedBlob) return;
   if (!session) { openLoginSheet(); return; }
@@ -1277,7 +1301,7 @@ function runMotion() {
   if (!window.SvMotion) { showToast("⚠️ 화면을 새로고침한 뒤 다시 해 주세요"); return; }
   document.getElementById("previewVideo").pause();
   const blob = recordedBlob, mime = recordedMime;
-  SvMotion.open({ blob, motion: selectedMotion, onResult: (r, frames) => {
+  SvMotion.open({ blob, motion: selectedMotion, sig: () => videoSig(blob), onClose: showQuota, onResult: (r, frames) => {
     const f = r.feedback, data = { score: null, good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: r.id };
     SvMotion.saving = true;
     const done = () => { SvMotion.saving = false; };

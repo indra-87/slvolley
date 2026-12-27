@@ -73,7 +73,7 @@
   function once(el, ev, ms) {
     return new Promise(res => { let t; const f = () => { clearTimeout(t); el.removeEventListener(ev, f); res(true); }; el.addEventListener(ev, f); if (ms) t = setTimeout(() => { el.removeEventListener(ev, f); res(false); }, ms); });
   }
-  async function openVideo(blob, host) {
+  async function openVideo(blob, host, quick) {
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto';
     v.style.cssText = 'position:absolute;width:2px;height:2px;opacity:.01;pointer-events:none;left:0;top:0';
@@ -84,7 +84,7 @@
     if (!isFinite(v.duration)) { v.currentTime = 1e7; await once(v, 'seeked', 4000); if (!isFinite(v.duration)) v._dur = v.currentTime; }
     v._dur = isFinite(v.duration) ? v.duration : v._dur || 15;
     v._fps = 30;
-    if (v.requestVideoFrameCallback) { // 초당 장면 수 재기
+    if (!quick && v.requestVideoFrameCallback) { // 초당 장면 수 재기
       const ts = [];
       try {
         await seek(v, 0); let on = true;
@@ -118,6 +118,24 @@
     return { blobs: out, w: c.width, h: c.height };
   }
   const bmp = b => createImageBitmap(b);
+  // 영상 지문: 파일 해시 + 길이 + 장면 3곳의 밝기 무늬(가로 이웃 칸보다 밝은지, 16x16)
+  async function sign(blob) {
+    const hex = a => [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+    const out = { sha: hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))), dur: 0, look: '' };
+    const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;pointer-events:none'; document.body.appendChild(host);
+    let v;
+    try {
+      v = await openVideo(blob, host, true); const c = document.createElement('canvas'); c.width = 17; c.height = 16; const x = c.getContext('2d', { willReadFrequently: true });
+      const small = document.createElement('canvas'); small.width = 136; small.height = 128; const sx = small.getContext('2d');
+      for (const p of [0.2, 0.5, 0.8]) {
+        await seek(v, v._dur * p); sx.drawImage(v, 0, 0, 136, 128); x.drawImage(small, 0, 0, 17, 16); const d = x.getImageData(0, 0, 17, 16).data, g = i => d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2], by = new Uint8Array(32);
+        for (let r = 0; r < 16; r++) for (let q = 0; q < 16; q++) if (g(r * 17 + q) > g(r * 17 + q + 1) + 20) by[(r * 16 + q) >> 3] |= 1 << (q & 7);
+        out.look += hex(by);
+      }
+      out.dur = Math.round(v._dur * 1000) / 1000;
+    } catch { out.look = ''; } finally { if (v) { URL.revokeObjectURL(v._url); v.removeAttribute('src'); } host.remove(); }
+    return out;
+  }
 
   /* ---------- 사람 따라가기 ---------- */
   const work = document.createElement('canvas'); work.width = work.height = 448;
@@ -364,7 +382,8 @@
   .mz .one{background:#fff;color:#0B2A5E;border-radius:18px;padding:18px;margin-bottom:12px}.mz .one p{color:#0B2A5E;font-size:15px}.mz .one h2{font-family:'Jua',sans-serif;font-weight:400;font-size:23px;margin:10px 0 6px;word-break:keep-all}
   .mz .lv{display:inline-block;border-radius:20px;padding:4px 12px;font-size:13px;font-weight:700}.mz .lv.good{background:#D7F2E3;color:#0F6146}.mz .lv.more{background:#FFF1CC;color:#7A4B00}.mz .lv.practice{background:#EFEBFC;color:#4A35B0}
   .mz .sub{margin-top:12px;padding-top:12px;border-top:1px solid #E3E8F1}.mz .sub b{display:block;font-size:13px;color:#5B6478;margin-bottom:2px}
-  .mz .cap{min-height:52px;padding:10px 2px 0}.mz .cap b{color:#F8BE34;font-size:15px}.mz .cap p{color:#fff}
+  .mz .cap{position:absolute;left:0;right:0;bottom:0;padding:26px 14px 12px;background:linear-gradient(transparent,rgba(4,12,28,.82) 38%);pointer-events:none;opacity:0;transition:opacity .18s}.mz .cap.on{opacity:1}.mz .cap b{color:#F8BE34;font-size:15px}.mz .cap p{color:#fff;font-size:15.5px;font-weight:600;line-height:1.4;word-break:keep-all}
+  @media (prefers-reduced-motion:reduce){.mz .cap{transition:none}}
   .mz .nums{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0}.mz .num{border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:11px 13px}.mz .num span{display:block;font-size:13px;color:#C9D3E8}.mz .num b{font-size:18px;font-weight:700;word-break:keep-all}.mz .num small{display:block;font-size:12.5px;color:#9FB0D0;margin-top:1px}
   .mz details{border-top:1px solid rgba(255,255,255,.16);margin-top:12px}.mz summary{min-height:48px;display:flex;align-items:center;font-weight:700;font-size:15px;cursor:pointer}.mz details li{font-size:14.5px;line-height:1.6;margin:0 0 6px 18px;list-style:disc}.mz details h3{font-size:13px;color:#F8BE34;margin:8px 0 4px}
   .mz .note{font-size:13px;color:#9FB0D0;margin-top:12px}.mz .cmp{border-radius:14px;background:rgba(248,190,52,.13);padding:12px 14px;margin:8px 0;font-size:14.5px;line-height:1.55;color:#fff}
@@ -380,8 +399,9 @@
     root.querySelector('.x').onclick = () => { if (!root._busy || confirm('지금 닫으면 처음부터 다시 해야 해요. 닫을까요?')) close(); };
     return root.querySelector('.bd');
   }
+  let onClose = null;
   function close() {
-    live++; if (!root) return;
+    live++; if (!root) return; const f = onClose; onClose = null; if (f) setTimeout(f, 0);
     root.querySelectorAll('video').forEach(v => { if (v._url) URL.revokeObjectURL(v._url); v.removeAttribute('src'); });
     root.remove(); root = null; document.body.style.overflow = '';
   }
@@ -395,7 +415,7 @@
   /* ---------- 1단계: 순간과 사람 고르기 ---------- */
   async function open(o) {
     const mo = MO[o.motion]; if (!mo) return;
-    const bd = shell('움직임 정밀 분석'), my = live, alive = () => my === live;
+    const bd = shell('동작 정밀분석'); onClose = o.onClose || null; const my = live, alive = () => my === live;
     bd.innerHTML = '<h2>영상을 여는 중이에요</h2><p>처음 한 번은 분석 도구(약 25MB)를 받느라 조금 걸려요. 와이파이를 권해요.</p>';
     let lm, v; const mP = loadModel(); mP.catch(() => {});
     try { v = await openVideo(o.blob, root); } catch (e) { return alive() && errorView(bd, e.message); }
@@ -403,7 +423,7 @@
     bd.innerHTML = `<h2>${mo.hit}으로 옮겨 주세요</h2><p>막대로 대강 맞춘 뒤 화살표로 한 장면씩 맞추면 돼요.</p>
       <div class="stage"><canvas></canvas></div>
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="1000" value="500" aria-label="영상 위치"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
-      <button class="go" type="button">이 순간이에요</button><p class="note">옆에서, 온몸이 나오게, 다른 사람과 겹치지 않게 찍은 영상이 가장 정확해요. 공과 토스하는 사람까지 나오면 타이밍도 볼 수 있어요.</p>`;
+      <button class="go" type="button">이 순간이에요</button><p class="note">옆에서, 온몸이 나오게, 다른 사람과 겹치지 않게 찍은 영상이 가장 정확해요. 공과 토스하는 사람까지 나오면 타이밍도 볼 수 있어요.${mo.tap && mo.tap.includes('net') ? ' 높이는 네트 기둥 쪽에서 네트와 나란히 보고 찍을 때 가장 정확해요.' : ''}</p>`;
     const cv = bd.querySelector('canvas'), x = cv.getContext('2d'), sl = bd.querySelector('input'), go = bd.querySelector('.go');
     const k = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight)); cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
     let cur = v._dur / 2, busy = false, want = null;
@@ -499,7 +519,7 @@
       const t = { toss: m === 'serve' ? ['공이 손을 떠난 순간으로 옮겨 주세요', '화살표로 한 장면씩 옮길 수 있어요.'] : ['토스가 세터 손을 떠난 순간으로 옮겨 주세요', '출발이 빨랐는지 늦었는지 볼 때 써요.'],
         start: ['첫발을 내딛는 순간으로 옮겨 주세요', '제자리에서 움찔한 것은 빼고, 달리기 시작한 때예요.'], takeoff: ['두 발이 바닥에서 떨어진 순간으로 옮겨 주세요', '체공 시간과 점프 높이를 재는 데 써요.'], land: ['발이 바닥에 다시 닿은 순간으로 옮겨 주세요', '체공 시간과 점프 높이를 재는 데 써요.'],
         ball: ['타격 순간의 공을 눌러 주세요', m === 'spike' ? '공 위치와 타점 높이를 재는 데 써요.' : '공을 몸 앞에 두고 때렸는지 볼 때 써요.'], tip: ['가장 높은 손끝을 눌러 주세요', '노란 표시가 손끝에 있으면 그대로 두면 돼요.'],
-        net: !mk.netH ? ['네트 높이를 골라 주세요', '다음부터는 고른 높이를 기억해요.'] : tallOn && !mk.net.length ? ['키로 높이를 재요', '네트로 재려면 네트 위끝을 눌러 주세요.'] : mk.net.length === 0 ? ['본인과 가장 가까운 네트의 위끝을 눌러 주세요', '네트를 자로 삼아 높이를 재요.'] : mk.net.length === 1 ? ['그 자리 바로 아래 바닥을 눌러 주세요', '네트 위끝에서 똑바로 내려온 바닥이에요.'] : ['네트 표시가 맞는지 봐 주세요', '어긋났으면 위끝부터 다시 누르면 돼요.'] }[sel] || [`${nm(sel)} 순간이 맞는지 봐 주세요`, '어긋났으면 화살표로 옮겨 주세요.'];
+        net: !mk.netH ? ['영상 속 네트가 몇 cm인지 골라 주세요', '실제로 걸려 있던 네트 높이예요. 성별과 상관없어요.'] : tallOn && !mk.net.length ? ['키로 높이를 재요', '네트로 재려면 네트 위끝을 눌러 주세요.'] : mk.net.length === 0 ? ['본인과 가장 가까운 네트의 위끝을 눌러 주세요', '네트를 자로 삼아 높이를 재요.'] : mk.net.length === 1 ? ['그 자리 바로 아래 바닥을 눌러 주세요', '네트 위끝에서 똑바로 내려온 바닥이에요.'] : ['네트 표시가 맞는지 봐 주세요', '어긋났으면 위끝부터 다시 누르면 돼요.'] }[sel] || [`${nm(sel)} 순간이 맞는지 봐 주세요`, '어긋났으면 화살표로 옮겨 주세요.'];
       $('.ask').textContent = t[0]; $('.why').textContent = t[1];
       $('.nh').style.display = sel === 'net' ? 'flex' : 'none'; $('.tl').style.display = sel === 'net' && mk.netH ? 'block' : 'none'; $('.tb').classList.toggle('on', tallOn); bd.querySelectorAll('.nh button').forEach(b => { b.classList.toggle('on', +b.dataset.h === mk.netH); });
       const pend = todo.has(sel); go.disabled = pend && !done(sel);
@@ -577,7 +597,7 @@
     box.innerHTML = '<h2>AI 코치가 살펴보고 있어요</h2><p>핵심 순간 사진과 숫자를 보고 있어요. 10~20초쯤 걸려요.</p><div class="spinner" style="margin:28px auto"></div>';
     const metrics = measure(T, o.motion, ev, mk), frames = await keyShots(shots, T, o.motion, ev);
     const track = { v: 1, w: shots.w, h: shots.h, dt: T.dt, t: T.t.map(t => +t.toFixed(4)), q: T.q, p: T.pts.map(p => p.flatMap(j => [Math.round(j[0]), Math.round(j[1]), Math.round(j[2] * 100)])), ev, ball: mk.ball && mk.ball.map(Math.round), tip: mk.tip && mk.tip.map(Math.round), net: mk.net && mk.net.map(q => q.map(Math.round)), netH: mk.netH, reach: metrics.reach_cm ? mk.reach : null };
-    const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track });
+    const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track, sig: o.sig ? await o.sig() : null });
     if (!alive()) return; root._busy = false;
     if (!r.ok) {
       box.innerHTML = `<h2>피드백을 받지 못했어요</h2><p>${esc(r.message || '잠시 후 다시 해 보세요.')}</p><button class="go" type="button">순간 확인으로 돌아가기</button>`;
@@ -595,12 +615,12 @@
     const f = d.feedback, T = unpack(d.track), ev = d.track.ev, m = d.motion, keys = MO[m].ev.filter(k => ev[k] != null).sort((a, b) => ev[a] - ev[b]);
     const caps = Object.fromEntries((f.moments || []).map(q => [q.key, q.caption])), shown = TILES[m].filter(k => d.metrics[k] != null);
     const tile = k => { const [n, fmt] = METRIC[k], pv = d.prev?.metrics?.[k];
-      if (k === 'reach_cm') { const h = d.metrics.net_cm, g = Math.round((d.metrics.reach_cm - h) / 5) * 5; return `<div class="num" style="grid-column:1/-1"><span>${m === 'block' ? '블로킹 손끝 높이' : '타점 높이'}</span><b style="font-size:24px">${fmt(d.metrics[k])}</b><small>${NET[h] || '네트'}(${h}cm)${g > 0 ? `보다 약 ${g}cm 위` : g < 0 ? `보다 약 ${-g}cm 아래` : '와 거의 같은 높이'}${pv != null ? ` · 지난번 ${fmt(pv)}` : ''}</small></div>`; } return `<div class="num"><span>${n}</span><b>${fmt(d.metrics[k])}</b>${pv != null ? `<small>지난번 ${fmt(pv)}</small>` : ''}</div>`; };
+      if (k === 'reach_cm') { const h = d.metrics.net_cm, vs = q => { const g = Math.round((d.metrics.reach_cm - q) / 5) * 5; return `${NET[q]}(${q}cm)${g > 0 ? `보다 약 ${g}cm 위` : g < 0 ? `보다 약 ${-g}cm 아래` : '와 거의 같은 높이'}`; }; return `<div class="num" style="grid-column:1/-1"><span>${m === 'block' ? '블로킹 손끝 높이' : '타점 높이'}</span><b style="font-size:24px">${fmt(d.metrics[k])}</b><small>${vs(h)}</small><small>${vs(h === 200 ? 230 : 200)}</small>${pv != null ? `<small>지난번 ${fmt(pv)}</small>` : ''}</div>`; } return `<div class="num"><span>${n}</span><b>${fmt(d.metrics[k])}</b>${pv != null ? `<small>지난번 ${fmt(pv)}</small>` : ''}</div>`; };
     bd.innerHTML = `<div class="one"><span class="lv ${esc(f.level)}">${LV[f.level] || ''}</span><h2>${esc(f.focus?.title)}</h2><p>${esc(f.focus?.what)}</p>
         <div class="sub"><b>이렇게 해 보세요</b><p>${esc(f.focus?.how)}</p></div><div class="sub"><b>잘한 점</b><p>${esc((f.good_points || [])[0])}</p></div></div>
-      <div class="stage"><canvas></canvas></div>
+      <div class="stage"><canvas></canvas><div class="cap" aria-live="polite"></div></div>
       <div class="ctl"><button class="sq pl" type="button" aria-label="재생"><i class="fa-solid fa-play"></i></button><input type="range" min="0" max="${T.pts.length - 1}" value="0" aria-label="장면"><button class="sq sp" type="button" aria-label="재생 속도">0.25배</button><button class="sq zm" type="button">전체</button></div>
-      <div class="chips ec">${keys.map(k => `<button class="chip2" type="button" data-k="${k}">${evName(m, k)}</button>`).join('')}</div><div class="cap" aria-live="polite"></div>
+      <div class="chips ec">${keys.map(k => `<button class="chip2" type="button" data-k="${k}">${evName(m, k)}</button>`).join('')}</div>
       ${m === 'spike' || m === 'block' ? '<p style="margin-top:6px;font-size:13px">골반 높이 변화</p><canvas class="graph" height="180"></canvas>' : ''}
       ${d.compare ? `<div class="cmp">${esc(d.compare)}</div>` : ''}
       ${d.odd ? `<div class="cmp">${m === 'block' ? '손끝' : '타점'} 높이는 믿기 어려운 값이 나와서 뺐어요. 휴대폰을 고정하고, 본인 바로 옆 네트와 바닥이 보이게 찍으면 잴 수 있어요.</div>` : ''}
@@ -608,7 +628,7 @@
       <details><summary>더 보기</summary>${shown.length > (shown[0] === 'reach_cm' ? 5 : 4) ? `<div class="nums">${shown.slice(shown[0] === 'reach_cm' ? 5 : 4).map(tile).join('')}</div>` : ''}
         ${(f.good_points || [])[1] ? `<h3>잘한 점 하나 더</h3><ul><li>${esc(f.good_points[1])}</li></ul>` : ''}${(f.improve_points || []).length > 1 ? `<h3>그다음에 볼 점</h3><ul>${f.improve_points.slice(1).map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
         ${(f.practice_tips || []).length > 1 ? `<h3>연습 방법</h3><ul>${f.practice_tips.slice(1).map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}${f.comment ? `<h3>AI 코치 한마디</h3><p>${esc(f.comment)}</p>` : ''}</details>
-      <p class="note">카메라 한 대로 잰 추정치예요. 촬영 각도에 따라 달라질 수 있어요.${d.metrics.reach_cm ? ' 높이는 10~15cm쯤, 네트에서 멀리 떨어져 뛰었다면 그보다 더 차이 날 수 있어요.' : ''}${d.left != null ? ` 오늘 ${d.left}번 더 분석할 수 있어요.` : ''}</p>
+      <p class="note">카메라 한 대로 잰 추정치예요. 촬영 각도에 따라 달라질 수 있어요.${d.metrics.reach_cm ? ' 높이는 10~15cm쯤, 네트에서 멀리 떨어져 뛰었다면 그보다 더 차이 날 수 있어요.' : ''}${d.left != null ? ` 오늘 새 영상을 ${d.left}번 더 분석할 수 있어요. 같은 영상은 횟수가 줄지 않아요.` : ''}</p>
       ${fresh ? '<a class="go" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="index.html#diary">배구일기 쓰러 가기</a>' : ''}<button class="gh" type="button">닫기</button>`;
     bd.querySelector('button.gh').onclick = close;
     const go = bd.querySelector('a.go'); if (go) go.onclick = e => { if (window.SvMotion.saving) { e.preventDefault(); (window.showToast || alert)('기록을 저장하는 중이에요. 잠시만요.'); } };
@@ -633,7 +653,7 @@
       if (e === 'land' || e === 'ready') { const a = p[9][2] + p[11][2] >= p[10][2] + p[12][2] ? 0 : 1; an([J.hip[a], J.kn[a], J.an[a]]); }
       if (e === 'cock' && arm != null) an([J.sh[arm], J.el[arm], J.wr[arm]]);
       sl.value = i; bd.querySelectorAll('.ec button').forEach(b => b.classList.toggle('on', b.dataset.k === e));
-      if (e) cap.innerHTML = `<b>${evName(m, e)}</b><p>${esc(caps[e] || '')}</p>`; else if (!playing) cap.innerHTML = '';
+      if (e) cap.innerHTML = `<b>${evName(m, e)}</b><p>${esc(caps[e] || '')}</p>`; cap.classList.toggle('on', !!e);
       graph(i);
     }
     const hy = T.pts.map(p => hipOf(p)[1]), ref = hy[ev.takeoff ?? 0];
@@ -648,10 +668,10 @@
     const icon = () => { pl.innerHTML = `<i class="fa-solid fa-${playing ? 'pause' : 'play'}"></i>`; pl.setAttribute('aria-label', playing ? '멈춤' : '재생'); };
     async function play() {
       if (playing) { playing = false; icon(); return; }
-      playing = true; icon(); if (cur >= n - 1) cur = 0; const run = play.run = {};
+      playing = true; icon(); if (cur >= n - 1) cur = 0; bd.querySelector('.stage').scrollIntoView({ block: 'start', behavior: 'smooth' }); const run = play.run = {};
       while (playing && my === live && play.run === run) {
         const t0 = performance.now(); await draw(cur);
-        const wait = at(cur) ? 1900 : T.dt / speeds[si] * 1000; await new Promise(r => setTimeout(r, Math.max(0, wait - (performance.now() - t0))));
+        const here = at(cur), wait = here ? 1500 + (caps[here] || '').length * 75 : T.dt / speeds[si] * 1000; await new Promise(r => setTimeout(r, Math.max(0, wait - (performance.now() - t0))));
         if (!playing || play.run !== run) return; if (cur >= n - 1) { playing = false; icon(); return; }
         cur = Math.min(n - 1, cur + Math.max(1, Math.round(speeds[si] * 0.034 / T.dt)));
         const skipped = keys.map(k => ev[k]).filter(q => q > +sl.value && q < cur); if (skipped.length) cur = Math.min(...skipped);
@@ -682,5 +702,5 @@
       return await r.json();
     } catch { return { ok: false, message: '인터넷 연결을 확인해 주세요.' }; }
   }
-  window.SvMotion = { open, replay, close, api: motionApi, load: loadModel, saving: false, _t: { guess, measure, unpack, body, facing } };
+  window.SvMotion = { open, replay, close, sign, api: motionApi, load: loadModel, saving: false, _t: { guess, measure, unpack, body, facing } };
 })();

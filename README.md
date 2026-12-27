@@ -12,7 +12,7 @@
 | 에프터서비스 | `/index.html#aftercare` | 연수 후 개인 연습 지원 신청: 참여 여부, 연습 파트, 하고 싶은 말 (후기 작성 뒤에도 안내) |
 | 연수 사전 설문 | `/index.html#survey` | ① 선택연습 희망 파트(리시브/수비/공격/세터) + 자유 의견 ② 시스템훈련 희망 포지션(9칸 코트) |
 | AI 동작 분석 | `/ai.html` | 기존 AI 동작 분석 앱 (촬영 → AI 피드백, 성장 기록, 영상 주고받기) |
-| 움직임 정밀 분석 | `/ai.html` 촬영 뒤 버튼 | 뼈대선이 움직임을 따라가며 타이밍·각도를 재고(기기에서 계산, 비용 없음), 핵심 순간 사진 최대 6장과 숫자로 AI가 고칠 점 한 가지를 알려줌. 연수생 하루 5번, 강사 30번. 기기 확인 페이지는 `/motion-check.html` |
+| 분석 방법 고르기 | `/ai.html` 촬영 뒤 | **동작 정밀분석**(기본: 뼈대선, 타이밍, 각도, 높이)과 **간단분석**(글로만) 중 선택. 둘을 합쳐 새 영상 기준 연수생 하루 10번, 강사 30번. 전에 분석한 영상은 횟수를 쓰지 않음. 기기 확인 페이지는 `/motion-check.html` |
 | 배구일기 | `/index.html#diary` | 공격·수비·세트 자기 점수(10점) + 일기 → AI 코치 격려·피드백, 점수 변화 그래프, AI 성장 기록 가져오기, **배구공 모으기**(연수일마다 점수 3개 → 반 개, 일기 10자 이상까지 → 한 개) |
 | 영상 자료실 | `/index.html#videos` | 유튜브 일부공개 영상을 링크 유출 없이 보기 (이름 워터마크, 열람 기록) |
 | 연수 후기 | `/index.html#review` | 별점·한 줄·후기, 홍보 활용 동의와 이름 표시 방식 선택 |
@@ -33,7 +33,7 @@ motion-check.html  정밀 분석이 내 기기에서 되는지 확인
 supabase/
   functions/sv-api/index.ts         통합 API (Supabase Edge Function)
   functions/sv-drill/index.ts       훈련 프로그램 저장·삭제 (sv-api와 같은 로그인 토큰, 강사만)
-  functions/sv-motion/index.ts      움직임 정밀 분석 AI 피드백 (하루 횟수는 맨 위 DAILY, DAILY_I)
+  functions/sv-motion/index.ts      움직임 정밀 분석 AI 피드백 (하루 횟수는 맨 위 DAILY, DAILY_I, 같은 영상까지 포함한 전체 상한은 CAP, CAP_I)
   migrations/001_sv_integrated.sql  통합 앱용 테이블
   migrations/002_notices_diary_review.sql  공지사항·배구일기·연수 후기
   migrations/003_daily_lineup_aftercare.sql 연수 일정·파트 투표·희망 포지션·배정·에프터서비스
@@ -44,6 +44,7 @@ supabase/
   migrations/008_drills.sql         훈련 프로그램(vball_drills)과 공개 읽기 함수
   migrations/009_part_setter.sql        선택 파트 이름 세트 → 세터
   migrations/010_motion.sql         움직임 정밀 분석 기록(sv_motion)과 하루 사용 횟수(sv_motion_usage)
+  migrations/011_motion_quota.sql   분석한 영상 지문(sv_motion_videos)과 같은 영상 횟수 빼기
 manifest.webmanifest  홈 화면에 추가할 때 앱 이름·아이콘
 ```
 
