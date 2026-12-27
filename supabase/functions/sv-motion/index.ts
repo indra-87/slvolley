@@ -45,7 +45,7 @@ async function aiOpen(me: Me) {
 /* ---------------- 숫자 → 글 (판정은 여기서 정해 AI가 거꾸로 읽지 않게 함) ---------------- */
 const MOTION: Record<string, { ko: string; look: string; keys: string[] }> = {
   spike: { ko: "스파이크", keys: ["toss", "start", "takeoff", "cock", "hit", "land"],
-    look: "출발과 점프 타이밍 → 공을 몸 앞에 두고 때리는지 → 공중에서 때리는 팔을 어깨 뒤로 당겼다가 앞으로 치는 스윙 → 착지. 앞의 것이 틀렸으면 앞의 것을 먼저 고칠 점으로 고릅니다." },
+    look: "토스에 맞춰 뛰어 점프 최고점에서 쳤는지 → 공을 몸 앞에 두고 때리는지 → 공중에서 때리는 팔을 어깨 뒤로 당겼다가 앞으로 치는 스윙 → 착지. 앞의 것이 틀렸으면 앞의 것을 먼저 고칠 점으로 고릅니다." },
   serve: { ko: "서브", keys: ["toss", "cock", "hit", "follow", "takeoff", "land"], look: "공을 올린 위치 → 공을 몸 앞에서 때리는지 → 팔을 뒤로 당겼다가 치는 스윙 → 체중 이동" },
   toss: { ko: "토스", keys: ["ready", "hit", "follow"], look: "이마 위에서 공을 받는지 → 무릎을 쓰는지 → 몸이 뒤로 젖혀지지 않는지 → 끝까지 팔을 펴는지" },
   over: { ko: "오버 리시브", keys: ["ready", "hit", "follow"], look: "공 아래로 먼저 움직였는지 → 이마 위에서 받는지 → 무릎과 팔을 함께 펴는지" },
@@ -69,12 +69,12 @@ function describe(motion: string, m: Record<string, number>) {
     L.push(`${motion === "block" ? "블로킹 손끝 높이" : "타점 높이(공을 맞힌 높이)"}: 약 ${r5(m.reach_cm)}cm, 네트(${m.net_cm}cm)${g > 0 ? `보다 약 ${g}cm 위` : g < 0 ? `보다 약 ${-g}cm 아래` : "와 거의 같은 높이"} (10~15cm 오차가 있는 추정값. 키와 점프력에 따라 다르므로 높다 낮다로 평가하지 않음)`);
   }
   if (m.peak_diff != null) {
-    if (m.peak_diff > 0.07) L.push(`타격 시점: 점프 최고점을 지나 ${n(m.peak_diff)}초 뒤, 내려오면서 맞음 → 점프가 공보다 빨랐음 (출발이나 도약을 조금 늦춰야 함)`);
-    else if (m.peak_diff < -0.07) L.push(`타격 시점: 점프 최고점보다 ${n(m.peak_diff)}초 앞, 올라가면서 맞음 → 점프가 공보다 늦었음 (출발이나 도약을 조금 당겨야 함)`);
-    else L.push("타격 시점: 점프 최고점 근처에서 맞음 → 점프 타이밍 좋음");
+    if (m.peak_diff > 0.07) L.push(`점프 타이밍: 최고점을 지나 ${n(m.peak_diff)}초 뒤, 내려오면서 맞음 → 점프가 공보다 빨랐음. 이러면 공이 손에 안 맞거나 손끝에 맞기 쉬움 (공을 조금 더 보고 뛰어야 함)`);
+    else if (m.peak_diff < -0.07) L.push(`점프 타이밍: 최고점보다 ${n(m.peak_diff)}초 앞, 올라가면서 맞음 → 점프가 공보다 늦었음. 이러면 타점이 낮아지기 쉬움 (조금 더 일찍 뛰어야 함)`);
+    else L.push("점프 타이밍: 최고점 근처에서 맞음 → 토스에 잘 맞춰 뛰었음. 출발이 언제였든 타이밍은 좋음");
+    // 출발 시간은 토스 높이에 따라 달라지므로 좋고 나쁨을 정하지 않음. 최고점에서 쳤는지 알 때만 참고로 알려 줌
+    if (m.toss_start != null) L.push(`참고(평가하지 않음): ${m.toss_start < 0 ? `토스가 손을 떠나기 ${n(m.toss_start)}초 전에` : `토스가 손을 떠나고 ${n(m.toss_start)}초 뒤에`} 출발함`);
   }
-  if (m.toss_start != null) L.push(m.toss_start < 0 ? `출발: 토스가 손을 떠나기 ${n(m.toss_start)}초 전에 이미 출발함` : `출발: 토스가 손을 떠나고 ${n(m.toss_start)}초 뒤`);
-  if (m.toss_takeoff != null) L.push(`도약: 토스가 손을 떠나고 ${n(m.toss_takeoff)}초 뒤`);
   if (m.ball_front != null) L.push(m.ball_front >= 0.1 ? "공 위치: 타격 때 공이 어깨보다 앞에 있음 → 좋음" : m.ball_front > -0.05 ? "공 위치: 타격 때 공이 거의 머리 위에 있음 → 조금 더 앞에 두어야 함" : "공 위치: 타격 때 공이 몸 뒤에 있음 → 공 밑으로 너무 들어감");
   if (m.arm_back != null) L.push(m.arm_back >= 0.05 ? "팔 당김: 때리는 손이 어깨 뒤까지 감 → 좋음" : "팔 당김: 때리는 손이 어깨 뒤로 충분히 가지 않음");
   if (m.hit_elbow != null) L.push(`공이 닿을 때 팔꿈치 각도: ${Math.round(m.hit_elbow)}도 (180도가 완전히 편 것)`);
@@ -239,7 +239,8 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
 
 [규칙]
 1. 고칠 점(focus)은 딱 하나만 고릅니다. 다칠 위험이 뚜렷하면 그것을 먼저, 아니면 [보는 순서]에서 처음 걸리는 것으로 고릅니다. 모두 좋으면 더 잘하기 위한 도전 하나를 고릅니다.
-2. 잰 값과 사진에서 실제로 보이는 것만 말합니다. 잰 값의 판정을 뒤집지 않습니다. 안 보이거나 흐린 것은 언급하지 않습니다. 잰 값에 없는 숫자를 만들지 않습니다. 출발이나 점프가 빨랐는지 늦었는지는 잰 값에 있을 때만 말합니다.
+2. 잰 값과 사진에서 실제로 보이는 것만 말합니다. 잰 값의 판정을 뒤집지 않습니다. 안 보이거나 흐린 것은 언급하지 않습니다. 잰 값에 없는 숫자를 만들지 않습니다. 
+   타이밍은 오직 [잰 값]의 '점프 타이밍'으로만 평가합니다. 출발이 빨랐다, 늦었다, 미리 출발했다는 것 자체는 칭찬도 지적도 하지 않습니다. '점프 타이밍'이 없으면 good_points, focus, next_points, moments 어디에서도 타이밍이 좋다 나쁘다를 말하지 않습니다.
 3. 프로 선수 평균이나 표준 각도 같은 기준 수치를 지어내지 않습니다.
 4. 쉬운 존댓말(~해요, ~해 보세요)로 짧게 씁니다. 전문 용어와 영어를 피합니다. 의학적 조언은 하지 않습니다.
 5. 이모지를 쓰지 않습니다.
@@ -247,7 +248,7 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
 [쓸 내용]
 - level: 전체 느낌. good(좋아요) / more(조금 더) / practice(연습 필요)
 - good_points: 구체적으로 잘한 점 1~2개, 각 한 문장
-- focus.title: 내일 고칠 한 가지를 행동으로, 20자 안팎 (예: "공을 조금 더 보고 출발하세요")
+- focus.title: 내일 고칠 한 가지를 행동으로, 20자 안팎 (예: "공을 몸 앞에 두고 치세요")
 - focus.what: 지금 어떤 모습인지 한두 문장
 - focus.how: 내일 바로 해 볼 연습 한 가지. 혼자 또는 짝과 할 수 있게, 횟수를 넣어 한두 문장
 - next_points: 그다음에 볼 점 0~2개, 각 한 문장
@@ -277,16 +278,15 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
   if (error) console.error("저장 실패", error.message);
   return json({ ok: true, id: row?.id ?? null, feedback, left: u.left, prev: past?.[0] ? { metrics: past[0].metrics, at: past[0].created_at } : null, compare: compareToss(tag, metrics, past || []) });
 }
-// 낮은 토스와 높은 토스에서 출발을 다르게 했는지
+// 낮은 토스와 높은 토스에 각각 맞춰 최고점에서 쳤는지 (출발 시간은 평가하지 않음)
 function compareToss(tag: string | null, m: Record<string, number>, past: any[]) {
-  if (!tag || m.toss_start == null) return null;
-  const other = past.find((p) => p.toss_tag && p.toss_tag !== tag && p.metrics?.toss_start != null && Date.now() - new Date(p.created_at).getTime() < 14 * 864e5);
+  if (!tag || m.peak_diff == null) return null;
+  const other = past.find((p) => p.toss_tag && p.toss_tag !== tag && p.metrics?.peak_diff != null && Date.now() - new Date(p.created_at).getTime() < 14 * 864e5);
   if (!other) return null;
-  const hi = tag === "high" ? m.toss_start : other.metrics.toss_start, lo = tag === "low" ? m.toss_start : other.metrics.toss_start, d = hi - lo;
-  const head = `낮은 토스는 ${lo.toFixed(2)}초, 높은 토스는 ${hi.toFixed(2)}초 뒤에 출발했어요. `;
-  if (d > 0.1) return head + "높은 공을 더 기다렸다 출발했어요. 잘하고 있어요.";
-  if (d < -0.1) return head + "높은 공에서 오히려 더 빨리 출발했어요. 공이 꼭대기에 오르는 것을 보고 출발해 보세요.";
-  return head + "공 높이가 달라도 거의 같은 때에 출발했어요. 높은 공은 조금 더 기다려 보세요.";
+  const hi = tag === "high" ? m.peak_diff : other.metrics.peak_diff, lo = tag === "low" ? m.peak_diff : other.metrics.peak_diff;
+  const say = (v: number) => v > 0.07 ? "최고점을 지나 내려오면서" : v < -0.07 ? "최고점 전에 올라가면서" : "최고점에서", good = (v: number) => Math.abs(v) <= 0.07;
+  const end = good(hi) && good(lo) ? "토스 높이가 달라도 잘 맞추고 있어요." : good(lo) ? "높은 토스에 맞추는 연습을 해 보세요." : good(hi) ? "낮은 토스에 맞추는 연습을 해 보세요." : "토스를 보고 뛰는 때를 맞추는 연습을 해 보세요.";
+  return `낮은 토스는 ${say(lo)}, 높은 토스는 ${say(hi)} 쳤어요. ${end}`;
 }
 
 // 성장 기록(vball_records)과 연결 — 본인 것끼리만
