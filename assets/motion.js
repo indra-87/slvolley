@@ -245,46 +245,59 @@
     } }
     return out;
   }
-  async function track(lm, shots, anchors, onp, alive) {
-    const n = shots.blobs.length, ks = Object.keys(anchors).map(Number).sort((a, b) => a - b), out = new Array(n).fill(null); let done = 0;
-    const total = ks.length ? ks[0] + (n - 1 - ks[ks.length - 1]) + 2 * (ks[ks.length - 1] - ks[0]) : 1;
+  // memo: 구간마다 어디까지 따라갔는지 기억. 멈췄다 이어 하거나 표시를 더해도 이미 따라간 곳은 다시 계산하지 않음. onpose(장면, 사람): 찾을 때마다 알림. focus: 먼저 따라갈 표시
+  async function track(lm, shots, anchors, onp, alive, memo = new Map(), onpose, focus) {
+    const n = shots.blobs.length, ks = Object.keys(anchors).map(Number).sort((a, b) => a - b), out = new Array(n).fill(null); if (!ks.length) return out;
     ks.forEach(k => { out[k] = anchors[k].pts ? { ...anchors[k], cost: 0 } : null; }); // 범위만 표시한 장면은 자리만 알려 주는 길잡이
     const area = p => { if (p.box) return p.box; const X = p.pts.map(q => q[0]), Y = p.pts.map(q => q[1]), x = Math.min(...X), y = Math.min(...Y); return grow({ x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y }, 0.06); };
+    const lastK = ks[ks.length - 1], jobs = [[lastK, n, 1], [ks[0], -1, -1]]; for (let q = 0; q + 1 < ks.length; q++) jobs.push([ks[q], ks[q + 1], 1], [ks[q + 1], ks[q], -1]);
+    const rank = ([a, , d]) => (a === focus ? 0 : 2) + (d > 0 ? 0 : 1); jobs.sort((a, b) => rank(a) - rank(b));
+    const S = new Map(jobs.map(([i0, end, step]) => {
+      const first = anchors[i0], goal = anchors[end], boxed = !!(first.box || goal?.box), id = i0 + ':' + step, old = memo.get(id);
+      const st = old && old.first === first && old.boxed === boxed && (!boxed || (old.goal === goal && old.end === end)) ? old : { first, i: i0 + step, last: first, lastI: i0, vel: [0, 0], miss: 0, len: first.len, tone: first.tone, sure: !!first.pts, res: {} };
+      Object.assign(st, { goal, end, boxed }); memo.set(id, st); return [id, st];
+    }));
+    const left = st => Math.max(0, st.step > 0 ? st.end - st.i : st.i - st.end), size = jobs.reduce((s, [a, b]) => s + Math.abs(b - a) - 1, 0) || 1;
+    for (const [i0, , step] of jobs) S.get(i0 + ':' + step).step = step;
+    const tell = () => onp(1 - [...S.values()].reduce((s, st) => s + left(st), 0) / size);
+    if (onpose) for (const st of S.values()) for (const i in st.res) if (st.step > 0 ? +i < st.end : +i > st.end) onpose(+i, st.res[i]);
     async function go(i0, end, step) {
-      const first = anchors[i0], goal = anchors[end], res = {}, boxed = !!(first.box || goal?.box); await conf(lm, boxed ? LOW : 0.3); // 기준은 네모로 표시한 구간에서만 낮춤
-      let last = first, lastI = i0, vel = [0, 0], miss = 0, len = first.len, tone = first.tone, sure = !!first.pts;
-      for (let i = i0 + step; i !== end; i += step) {
+      const st = S.get(i0 + ':' + step), { first, goal, boxed, res } = st; if (!left(st)) return res;
+      await conf(lm, boxed ? LOW : 0.3); // 기준은 네모로 표시한 구간에서만 낮춤
+      for (; left(st); st.i += step) {
         if (!alive()) return null;
-        const img = await pic(shots, i);
+        const i = st.i, { last, lastI, vel, miss, len, tone } = st, img = await pic(shots, i);
         let only = null; if (boxed && goal) { const f = (i - i0) / (end - i0), A = area(first), B = area(goal), m = q => A[q] + (B[q] - A[q]) * f; only = grow({ x: m('x'), y: m('y'), w: m('w'), h: m('h') }, 0.06 + 0.12 * Math.sin(Math.PI * f)); } // 앞뒤 네모를 이은 범위 안만 봄
         else if (first.box && !goal && miss < 6) only = grow({ ...first.box, x: first.box.x + last.hip[0] - first.hip[0], y: first.box.y + last.hip[1] - first.hip[1] }, 0.15);
         const g = miss + 1; let px = last.hip[0] + vel[0] * Math.min(g, 5), py = last.hip[1] + vel[1] * Math.min(g, 5), best = null;
+        const far = 0.9 + 5 * (shots.dt || 1 / 30) * g; // 놓친 동안 사람이 갈 수 있는 거리(몸 길이 기준). 이보다 먼 사람은 옷이 비슷해도 다른 사람
         if (boxed && goal && miss >= 2) { const f = (i - lastI) / (end - lastI); px = last.hip[0] + (goal.hip[0] - last.hip[0]) * f; py = last.hip[1] + (goal.hip[1] - last.hip[1]) * f; } // 놓쳤으면 다음 표시 쪽으로 가며 찾기
         const look = (side, ox = 0, wide = 0, oy = 0) => { for (const p of detectIn(lm, img, px + ox, py - len * 0.12 + oy, side, null, only)) {
           const d = dist(p.hip, [px, py]) / len, sc = Math.abs(Math.log(p.len / len)), tg = toneGap(p.tone, tone);
-          if (d > 0.35 + 0.08 * miss + wide || sc > 0.45 || (wide && tg > 0.1) || (wide > 1 && (tg > 0.075 || p.vis < 0.6))) continue;
+          if (d > 0.35 + 0.08 * miss + wide || sc > 0.45 || (wide && (tg > 0.1 || d > far)) || (wide > 1 && (tg > 0.075 || p.vis < 0.6))) continue;
           const cost = Math.min(d, 1.4) * (wide ? 0.4 : 1.2) + sc * 0.7 + tg * 2.4 + (1 - p.vis) * 0.4;
           if (cost < 0.85 && (!best || cost < best.cost)) best = { ...p, cost };
         } };
         look(len * (2.6 + Math.min(miss, 5) * 0.1)); if (!best || best.cost > 0.5) look(len * 2);
         if (!best && miss >= 2) for (const ox of [-0.6, 0.6, -1.1, 1.1]) if (!best) look(len * 1.8, ox * len, 0.7); // 놓쳤으면 옆쪽까지 다시 찾기
-        if (!best && miss >= 6 && miss % 5 === 0) { // 오래 놓쳤으면 화면 전체에서 옷 색과 크기가 같은 사람 찾기
-          for (let ox = len * 0.8; ox < shots.w; ox += len * 1.1) for (const oy of [0, len * 0.6]) look(len * 2, ox - px, 99, oy + len * 0.12);
+        if (!best && miss >= 6 && miss % 5 === 0) { // 오래 놓쳤으면 갈 수 있는 거리 안에서 옷 색과 크기가 같은 사람 찾기
+          for (let ox = len * 0.8; ox < shots.w; ox += len * 1.1) if (Math.abs(ox - px) < (far + 0.6) * len) for (const oy of [0, len * 0.6]) look(len * 2, ox - px, 99, oy + len * 0.12);
         }
         img.close?.();
         if (best) {
-          res[i] = best; if (!sure && best.vis > 0.6) { tone = best.tone; sure = true; } // 네모에서 시작했으면 처음 찾은 몸에서 옷 색을 다시 읽음
+          res[i] = best; if (!st.sure && best.vis > 0.6) { st.tone = best.tone; st.sure = true; } // 네모에서 시작했으면 처음 찾은 몸에서 옷 색을 다시 읽음
           const nv = [(best.hip[0] - last.hip[0]) / g, (best.hip[1] - last.hip[1]) / g];
-          vel = [vel[0] * 0.45 + nv[0] * 0.55, vel[1] * 0.45 + nv[1] * 0.55]; len = len * 0.88 + best.len * 0.12; last = best; lastI = i; miss = 0;
-        } else miss++;
-        onp(++done / total); await tick();
+          st.vel = [vel[0] * 0.45 + nv[0] * 0.55, vel[1] * 0.45 + nv[1] * 0.55]; st.len = len * 0.88 + best.len * 0.12; st.last = best; st.lastI = i; st.miss = 0;
+        } else st.miss++;
+        onpose?.(i, best); tell(); await tick();
       }
       return res;
     }
-    const lastK = ks[ks.length - 1], head = await go(ks[0], -1, -1), tail = head && await go(lastK, n, 1); if (!tail) return null;
-    Object.assign(out, head, tail);
+    for (const q of jobs) if (!await go(...q)) return null;
+    tell(); const at = (i0, step) => S.get(i0 + ':' + step).res, H = at(ks[0], -1), L = at(lastK, 1);
+    for (let i = 0; i < n; i++) if (i < ks[0]) out[i] = H[i] || null; else if (i > lastK) out[i] = L[i] || null;
     for (let q = 0; q + 1 < ks.length; q++) {
-      const a = ks[q], b = ks[q + 1], F = await go(a, b, 1), B = F && await go(b, a, -1); if (!B) return null;
+      const a = ks[q], b = ks[q + 1], F = at(a, 1), B = at(b, -1);
       let bc = a, bs = 1e9;
       for (let c = a; c < b; c++) {
         let sum = 0; for (let i = a + 1; i < b; i++) sum += (i <= c ? F[i] : B[i])?.cost ?? 0.9;
@@ -496,6 +509,7 @@
   .mz .mis{border-top:1px solid rgba(255,255,255,.16);margin-top:14px;padding-top:14px}.mz .mis h3{font-size:16px;font-weight:700;margin:0 0 2px}.mz .mi{display:flex;align-items:center;gap:12px;border:1.5px dashed rgba(255,255,255,.28);border-radius:14px;padding:12px 12px 12px 14px;margin-top:8px}.mz .mi>div{flex:1;min-width:0}.mz .mi b{font-size:15.5px}.mz .mi .it{flex:none;height:auto;min-height:48px;padding:6px 12px;line-height:1.3;background:#F8BE34;border-color:#F8BE34;color:#0B2A5E}.mz .mx{margin-top:10px;font-size:13px;color:#9FB0D0}
   .mz .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:13px;background:rgba(255,255,255,.1);margin-top:12px}.mz .seg button{min-height:42px;border:0;border-radius:10px;background:none;color:#C9D3E8;font-size:14.5px;font-weight:700}.mz .seg [aria-checked=true]{background:#fff;color:#0B2A5E}.mz .mk{margin-top:14px}.mz .mk span{color:#9FB0D0}.mz .mk .chips{margin-top:6px}.mz .clr{color:#FFB4A8;border-color:rgba(255,180,168,.5)}
   .mz .ld{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:14.5px;font-weight:600;color:#fff}
+  .mz .tl{display:block;width:calc(100% - 104px);height:6px;margin:0 52px;border-radius:3px;image-rendering:pixelated}
   .mz .graph{width:100%;display:block;margin-top:6px}.mz button:focus-visible,.mz a:focus-visible,.mz input:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}`;
   let root = null, live = 0;
   function shell(title) {
@@ -569,30 +583,47 @@
   /* 사람 고르기 (다시 짚기에도 씀) */
   function person(o, mo, bd, lm, shots, base, anchors, alive, back, mode) {
     const again = Object.keys(anchors).length > 0, n = shots.blobs.length;
-    bd.innerHTML = `<h2>${again ? '본인을 다시 짚어 주세요' : '분석할 사람의 몸통을 톡 눌러 주세요'}</h2><p>${again ? '잘못 찍은 표시는 지우고, 놓친 장면에서 본인을 짚으면 앞뒤를 다시 이어요.' : '다른 사람과 겹치지 않고 혼자 잘 보이는 장면으로 옮겨서 눌러 주세요.'}</p>
+    bd.innerHTML = `<h2>${again ? '본인을 다시 짚어 주세요' : '분석할 사람의 몸통을 톡 눌러 주세요'}</h2><p>${again ? '잘 보이는 장면에서 본인을 한 번 고르면, 전에 따라간 선은 지우고 고른 사람을 앞뒤로 따라가요.' : '혼자 잘 보이는 장면에서 한 번 고르면, 나머지 장면은 앱이 따라가요.'}</p>
       <div class="seg" role="radiogroup" aria-label="고르는 방법"><button type="button" role="radio" data-w="tap">톡 눌러 고르기</button><button type="button" role="radio" data-w="box">네모로 감싸기</button></div>
       <div class="stage"><canvas></canvas></div>
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="${n - 1}" aria-label="장면"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
-      <p class="st" aria-live="polite" style="min-height:22px;margin-top:6px"></p>
+      <canvas class="tl" width="${n}" height="1" aria-hidden="true"></canvas><p class="now" style="min-height:22px;margin-top:6px;color:#fff;font-weight:600"></p>
+      <p class="st" aria-live="polite" style="min-height:22px;margin-top:2px"></p>
       <button class="gh only" type="button" style="display:none">뼈대선이 틀려요 · 네모만 쓰기</button><button class="gh del" type="button" style="display:none"><i class="fa-solid fa-eraser" style="margin-right:7px"></i>이 장면에 찍은 것 지우기</button>
       <div class="mk" style="display:none"><p>찍은 장면 <span>(누르면 그 장면으로 가요)</span></p><div class="chips"></div></div>
-      <button class="go" type="button" disabled>${again ? '다시 따라가기' : '이 사람으로 분석하기'}</button>${back ? '<button class="gh bk2" type="button">그냥 돌아가기</button>' : ''}`;
-    const $ = q => bd.querySelector(q), cv = $('.stage canvas'), x = cv.getContext('2d'), sl = $('.ctl input'), st = $('.st'), go = $('.go'), hitAt = base.kept?.hit ?? base.hit, A = { ...anchors };
+      <button class="go" type="button" disabled>${again ? '이대로 다시 분석하기' : '이 사람으로 분석하기'}</button>${back ? '<button class="gh bk2" type="button">그냥 돌아가기</button>' : ''}`;
+    const $ = q => bd.querySelector(q), cv = $('.stage canvas'), x = cv.getContext('2d'), sl = $('.ctl input'), st = $('.st'), go = $('.go'), hitAt = base.kept?.hit ?? base.hit, A = { ...anchors }, memo = new Map(); shots.dt = base.dt;
     cv.width = shots.w; cv.height = shots.h; let cur = again ? (base.T.q[hitAt] ? gapOf(base.T.q) ?? hitAt : hitAt) : 0, tok = 0, touched = false, crowd = null, way = 'tap', from = null, drag = null, busy = false;
     const scale = () => cv.width / (cv.getBoundingClientRect().width || cv.width), marks = () => Object.keys(A).map(Number).sort((p, q) => p - q);
     const rect = (b, on) => { const k = scale(); x.setLineDash([7 * k, 5 * k]); x.lineWidth = 2.5 * k; x.strokeStyle = on ? '#F8BE34' : '#5EE0B5'; x.strokeRect(b.x, b.y, b.w, b.h); x.setLineDash([]); };
-    let shown = null, shownAt = -1;
-    const paint = () => { if (!shown) return; const a = A[cur], k = scale(); x.drawImage(shown, 0, 0, cv.width, cv.height); if (crowd && cur === 0 && !a) crowd.forEach(p => drawBones(x, p.pts, true, null, k)); if (a?.pts) drawBones(x, a.pts, true, null, k); else if (!a && again) drawBones(x, base.T.pts[cur], false, null, k); if (a?.box) rect(a.box); if (drag) rect(drag, true); };
+    let shown = null, shownAt = -1, old = again, P = [], full = false, prog = 0, turn = 0, line = Promise.resolve();
+    // 고른 사람을 바로 따라가며 보여 줌. 표시가 바뀌면 멈추고, 이미 따라간 곳은 두고 이어서 따라감
+    const halt = async () => { turn++; await line; await conf(lm, 0.3); };
+    const follow = focus => {
+      const my = ++turn, prev = line; old = false; full = false; prog = 0; P = []; now();
+      line = (async () => {
+        await prev; if (my !== turn) return; if (!marks().length) { paint(); return now(); }
+        const out = await track(lm, shots, { ...A }, v => { prog = v; now(); }, () => my === turn && alive() && bd.contains(cv), memo, (i, p) => { if (p) P[i] = p; if (i === cur) paint(); }, focus);
+        if (out && my === turn) { P = out; full = true; await conf(lm, 0.3); paint(); ui(); }
+      })().catch(e => { console.error(e); });
+    };
+    const losts = () => { const r = []; let a = -1; for (let i = 0; i <= n; i++) if (i < n && !P[i] && !A[i]) { if (a < 0) a = i; } else if (a >= 0) { if ((i - a) * base.dt > 0.12) r.push(a); a = -1; } return r; };
+    const now = () => {
+      const el = $('.now'), any = marks().length; if (!el) return;
+      el.textContent = !any ? (old ? '점선은 지난번에 따라간 선이에요.' : '') : A[cur] ? (full ? '이 장면은 직접 골랐어요.' : `고른 사람을 따라가는 중 ${Math.round(prog * 100)}%`) : P[cur] ? (full ? '앱이 따라간 장면이에요.' : `앱이 따라간 장면이에요. 나머지를 따라가는 중 ${Math.round(prog * 100)}%`) : full ? '이 장면은 놓쳤어요. 본인을 고르면 여기서부터 다시 따라가요.' : old ? '점선은 지난번에 따라간 선이에요.' : `아직 따라가는 중이에요 ${Math.round(prog * 100)}%`;
+      const c = $('.tl').getContext('2d'); c.clearRect(0, 0, n, 1); for (let i = 0; i < n; i++) { c.fillStyle = A[i] ? '#F8BE34' : P[i] ? '#5EE0B5' : full ? '#E5735F' : 'rgba(255,255,255,.15)'; c.fillRect(i, 0, 1, 1); }
+    };
+    const paint = () => { if (!shown) return; const a = A[cur], k = scale(); x.drawImage(shown, 0, 0, cv.width, cv.height); if (crowd && cur === 0 && !a) crowd.forEach(p => drawBones(x, p.pts, true, null, k)); if (a?.pts) drawBones(x, a.pts, true, null, k); else if (!a && P[cur]?.pts) drawBones(x, P[cur].pts, true, null, k); else if (!a && old) drawBones(x, base.T.pts[cur], false, null, k); now(); if (a?.box) rect(a.box); if (drag) rect(drag, true); };
     const draw = async () => { const my = ++tok; sl.value = cur; ui(); const img = await pic(shots, cur); if (my !== tok || !alive()) return; shown?.close?.(); shown = img; shownAt = cur; paint(); };
     const ui = () => {
-      const ks = marks(), a = A[cur]; go.disabled = !ks.length || busy; $('.del').style.display = a ? '' : 'none'; $('.only').style.display = a?.pts && a.box ? '' : 'none'; $('.mk').style.display = ks.length && (again || ks.length > 1 || !A[cur]) ? '' : 'none';
-      $('.mk .chips').innerHTML = ks.map(i => `<button class="chip2${i === cur ? ' on' : ''}" type="button" data-i="${i}">${(base.t[i] - base.t[0]).toFixed(1)}초${A[i].auto ? ' · 앱이 고름' : A[i].pts ? '' : ' · 네모'}</button>`).join('') + (ks.length > 1 ? '<button class="chip2 clr" type="button">모두 지우기</button>' : '');
-      bd.querySelectorAll('.mk [data-i]').forEach(b => b.onclick = () => to(+b.dataset.i)); const c = $('.clr'); if (c) c.onclick = () => { for (const q in A) delete A[q]; st.textContent = '모두 지웠어요. 본인을 다시 짚어 주세요.'; ui(); paint(); };
+      const ks = marks(), a = A[cur]; go.disabled = !ks.length || busy; $('.del').style.display = a ? '' : 'none'; $('.only').style.display = a?.pts && a.box ? '' : 'none'; $('.mk').style.display = ks.length ? '' : 'none';
+      $('.mk .chips').innerHTML = ks.map(i => `<button class="chip2${i === cur ? ' on' : ''}" type="button" data-i="${i}">${(base.t[i] - base.t[0]).toFixed(1)}초${A[i].auto ? ' · 앱이 고름' : A[i].pts ? '' : ' · 네모'}</button>`).join('') + (ks.length > 1 ? '<button class="chip2 clr" type="button">모두 지우기</button>' : '') + (full ? losts().slice(0, 4).map(i => `<button class="chip2 need${i === cur ? ' on' : ''}" type="button" data-i="${i}">놓친 곳 ${(base.t[i] - base.t[0]).toFixed(1)}초</button>`).join('') : '');
+      bd.querySelectorAll('.mk [data-i]').forEach(b => b.onclick = () => to(+b.dataset.i)); const c = $('.clr'); if (c) c.onclick = () => { for (const q in A) delete A[q]; st.textContent = '모두 지웠어요. 본인을 다시 골라 주세요.'; follow(); ui(); paint(); };
       bd.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.w === way))); cv.style.touchAction = way === 'box' ? 'none' : 'manipulation';
     };
     const to = i => { touched = true; if (busy) return; cur = clamp(i, 0, n - 1); draw(); };
     const at = e => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1) * cv.width, clamp((e.clientY - r.top) / r.height, 0, 1) * cv.height]; };
-    const setMark = (i, p) => { for (const q in A) if (A[q].auto && !again) delete A[q]; A[i] = p; setAt = Date.now(); };
+    const setMark = (i, p) => { for (const q in A) if (A[q].auto) delete A[q]; A[i] = p; old = false; setAt = Date.now(); };
     // 찍은 것을 한 번 더 누르면 지움. 처음 화면에서 앱이 미리 고른 사람은 첫 번째 누름을 '이 사람이 맞음'으로 봄
     let setAt = 0; const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); return dist(p, [a[0] + dx * t, a[1] + dy * t]); };
     const again2 = (p, same) => {
@@ -601,20 +632,20 @@
       if (Date.now() - setAt < 500) return true; // 빠르게 두 번 눌린 것은 한 번으로 봄
       if (a.auto && !again) { delete a.auto; setAt = Date.now(); st.textContent = '이 사람으로 정했어요. 한 번 더 누르면 지워져요.'; }
       else { delete A[cur]; st.textContent = '지웠어요. 본인을 다시 짚어 주세요.'; }
-      ui(); paint(); return true;
+      follow(cur); ui(); paint(); return true;
     };
-    const work2 = async f => { busy = true; ui(); await tick(); try { await f(); } catch (e) { console.error(e); st.textContent = '찾는 중에 문제가 생겼어요. 다시 해 보세요.'; } busy = false; if (alive() && bd.contains(cv)) { ui(); paint(); } };
+    const work2 = async f => { busy = true; ui(); await tick(); try { await halt(); await f(); } catch (e) { console.error(e); st.textContent = '찾는 중에 문제가 생겼어요. 다시 해 보세요.'; } busy = false; if (alive() && bd.contains(cv)) { if (!old) follow(cur); ui(); paint(); } };
     sl.oninput = () => to(+sl.value); bd.querySelectorAll('[data-d]').forEach(b => b.onclick = () => to(cur + +b.dataset.d));
-    if (back) $('.bk2').onclick = back;
+    if (back) $('.bk2').onclick = async () => { await halt(); back(); };
     bd.querySelectorAll('.seg button').forEach(b => b.onclick = () => { way = b.dataset.w; touched = true; st.textContent = way === 'box' ? '머리부터 발끝까지 손가락으로 끌어서 감싸 주세요.' : '본인의 몸통을 눌러 주세요.'; ui(); });
-    $('.del').onclick = () => { delete A[cur]; st.textContent = '지웠어요. 다시 짚거나 다른 장면으로 옮겨 보세요.'; ui(); paint(); };
-    $('.only').onclick = () => { A[cur] = boxMark(shown, A[cur].box); st.textContent = '이 네모만 기억할게요. 앞뒤 두세 장면도 감싸 주면 더 잘 따라가요.'; ui(); paint(); };
+    $('.del').onclick = () => { delete A[cur]; st.textContent = '지웠어요. 본인을 다시 골라 주세요.'; follow(); ui(); paint(); };
+    $('.only').onclick = () => { A[cur] = boxMark(shown, A[cur].box); follow(cur); st.textContent = '이 네모만 기억할게요. 앞뒤 두세 장면도 감싸 주면 더 잘 따라가요.'; ui(); paint(); };
     cv.onclick = e => {
       if (way !== 'tap' || busy || shownAt !== cur) return; touched = true; const i = cur, [tx, ty] = at(e); if (again2([tx, ty])) return; st.textContent = '사람을 찾는 중이에요…';
       work2(async () => {
         const p = findAt(lm, shown, tx, ty) || await soft(lm, 0.1, () => findAt(lm, shown, tx, ty));
         const o = A[i]; if (p && o?.pts && dist(p.hip, o.hip) < o.len * 0.35) again2(p.hip, true); // 몸에서 조금 빗나가게 눌러도 같은 사람이면 지움
-        else if (p) { setMark(i, p); st.textContent = "뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요. 다른 사람이면 한 번 더 눌러 지우고 다시 짚어요."; }
+        else if (p) { setMark(i, p); st.textContent = "골랐어요. 장면을 넘겨 보다가 다른 사람으로 바뀐 곳이 있으면, 거기서 본인을 다시 골라 주세요."; }
         else st.textContent = "여기서는 찾지 못했어요. '네모로 감싸기'로 본인을 감싸 주세요.";
       });
     };
@@ -627,26 +658,26 @@
       setMark(i, boxMark(shown, b)); st.textContent = '네모 안에서 찾는 중이에요…'; paint();
       work2(async () => {
         const p = await findIn(lm, shown, b);
-        if (p) { A[i] = p; st.textContent = '네모 안에서 찾았어요. 뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요.'; }
+        if (p) { A[i] = p; st.textContent = '네모 안에서 찾았어요. 장면을 넘겨 보다가 다른 사람으로 바뀐 곳이 있으면, 거기서 본인을 다시 골라 주세요.'; }
         else st.textContent = '뼈대선은 못 찾았지만 이 자리를 본인으로 기억했어요. 앞뒤 두세 장면도 감싸 주면 더 잘 따라가요.';
       });
     };
-    st.textContent = marks().some(i => A[i].auto) ? "아래 '앱이 고름' 장면이 본인인지도 눌러서 확인해 주세요. 아니면 지워 주세요." : ''; draw();
+    draw();
     if (!again) (async () => {
       const img = await pic(shots, 0), on = () => !touched && alive() && bd.contains(cv); st.textContent = '사람을 찾는 중이에요… 기다리지 않고 바로 눌러도 돼요.'; await tick();
       const all = await findAll(lm, img, on).catch(() => null); if (!all || !on()) return;
-      if (all.length === 1) { A[0] = { ...all[0], auto: true }; st.textContent = '이 사람이 맞으면 바로 아래 버튼을 눌러 주세요. 아니면 본인을 눌러 주세요.'; }
+      if (all.length === 1) { A[0] = { ...all[0], auto: true }; follow(0); st.textContent = '이 사람이 맞으면 바로 아래 버튼을 눌러 주세요. 아니면 본인을 눌러 주세요.'; }
       else { crowd = all.length ? all : null; st.textContent = all.length ? `${all.length}명이 보여요. 본인을 눌러 주세요.` : "본인을 눌러 주세요. 안 되면 '네모로 감싸기'를 써 보세요."; }
       ui(); paint();
     })();
-    return new Promise((res, rej) => { go.onclick = () => { touched = true; run(o, mo, bd, lm, shots, base, A, alive, mode, back).then(res, rej); }; });
+    return new Promise((res, rej) => { go.onclick = async () => { touched = true; go.disabled = true; try { await halt(); res(await run(o, mo, bd, lm, shots, base, A, alive, mode, back, memo)); } catch (e) { rej(e); } }; });
   }
 
   // 가장 오래 놓친 구간의 한가운데 (0.15초보다 짧으면 없음)
   function gapOf(q) { let b = null, L = 0, s = -1; for (let i = 0; i <= q.length; i++) { if (i < q.length && !q[i]) { if (s < 0) s = i; } else if (s >= 0) { if (i - s > L) { L = i - s; b = (s + i - 1) >> 1; } s = -1; } } return L > 4 ? b : null; }
-  async function run(o, mo, bd, lm, shots, base, anchors, alive, mode, back) {
+  async function run(o, mo, bd, lm, shots, base, anchors, alive, mode, back, memo) {
     root._busy = true; const was = back && base.T, share = T => T.q.reduce((s, q) => s + q, 0) / T.q.length;
-    const raw = await track(lm, shots, anchors, progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), alive).finally(() => conf(lm, 0.3)); if (!raw) return;
+    const raw = await track(lm, shots, anchors, progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), alive, memo).finally(() => conf(lm, 0.3)); if (!raw) return;
     const T = { t: base.t, dt: base.dt, ...(raw.some(Boolean) ? clean(raw) : { pts: raw.map(() => KEEP.map(() => [-99, -99, 0])), q: raw.map(() => 0) }) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; base.T = T;
     if (was && share(was) > seen + 0.03) { // 다시 짚었는데 전보다 못 따라갔으면 앞 결과를 덮어쓰기 전에 물어봄
