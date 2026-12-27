@@ -37,7 +37,7 @@
   function peaks(y, o) {
     const L = [];
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { const v = y[o + r * W + c]; if (v < 0.08) continue; const near = L.find(p => Math.abs(p[1] - c) <= 9 && Math.abs(p[2] - r) <= 9); if (!near) L.push([v, c, r]); else if (v > near[0]) { near[0] = v; near[1] = c; near[2] = r; } }
-    return L.sort((a, b) => b[0] - a[0]).slice(0, 6).map(p => { // 가운데를 소수점까지
+    return L.sort((a, b) => b[0] - a[0]).slice(0, 8).map(p => { // 가운데를 소수점까지
       let s = 0, x = 0, z = 0; for (let r = Math.max(0, p[2] - 4); r <= Math.min(H - 1, p[2] + 4); r++) for (let c = Math.max(0, p[1] - 4); c <= Math.min(W - 1, p[1] + 4); c++) { const v = y[o + r * W + c]; if (v > 0.08) { s += v; x += v * c; z += v * r; } }
       return [p[0], x / s + 0.5, z / s + 0.5];
     });
@@ -45,7 +45,7 @@
 
   /* ---------- 후보 → 포물선 ---------- 좌표 단위: 화면의 긴 쪽이 1000 */
   const G0 = 1100; // 처음 어림하는 떨어지는 빠르기(긴 쪽 1000 기준). 점이 모이면 점에 맞춤
-  function fit(P) { // x는 일정한 빠르기(점이 많으면 조금 휘는 것 허용), y는 포물선. 점이 적으면 G0 쪽으로 붙잡음
+  function fit(P, G = G0) { // x는 일정한 빠르기(점이 많으면 조금 휘는 것 허용), y는 포물선. 점이 적으면 G0 쪽으로 붙잡음
     const n = P.length, t0 = P[0].t, T = P.map(p => p.t - t0), solve = (v, deg, pull, want) => {
       const S = [0, 0, 0, 0, 0], R = [0, 0, 0]; for (let i = 0; i < n; i++) { let q = 1; for (let k = 0; k < 5; k++) { S[k] += q; if (k < 3) R[k] += q * v[i]; q *= T[i]; } }
       if (deg === 1) { const d = S[0] * S[2] - S[1] * S[1] || 1e-9; return [(R[0] * S[2] - R[1] * S[1]) / d, (S[0] * R[1] - S[1] * R[0]) / d, 0]; }
@@ -53,16 +53,17 @@
       for (let i = 0; i < 3; i++) { let m = i; for (let r = i + 1; r < 3; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r;[A[i], A[m]] = [A[m], A[i]]; for (let r = 0; r < 3; r++) if (r !== i) { const f = A[r][i] / (A[i][i] || 1e-12); for (let c = i; c < 4; c++) A[r][c] -= f * A[i][c]; } }
       return [0, 1, 2].map(i => A[i][3] / (A[i][i] || 1e-12));
     };
-    const span = T[n - 1], x = solve(P.map(p => p.x), n > 7 && span > 0.3 ? 2 : 1, 2e-3, 0), y = solve(P.map(p => p.y), 2, 6e-5, G0 / 2);
+    const span = T[n - 1], x = solve(P.map(p => p.x), n > 7 && span > 0.3 ? 2 : 1, 2e-3, 0), y = solve(P.map(p => p.y), 2, 6e-5, G / 2);
     return { t0, x, y, at: t => { const d = t - t0; return [x[0] + x[1] * d + x[2] * d * d, y[0] + y[1] * d + y[2] * d * d]; }, vel: t => { const d = t - t0; return [x[1] + 2 * x[2] * d, y[1] + 2 * y[2] * d]; }, g: y[2] * 2 };
   }
   const rms = (P, f) => Math.sqrt(P.reduce((s, p) => { const q = f.at(p.t); return s + (p.x - q[0]) ** 2 + (p.y - q[1]) ** 2; }, 0) / P.length);
   // F: [{ t, c: [[점수, x, y]] }] (x, y 0~1), asp: 세로/가로. 결과: 날아간 구간들 [{ a, b(처음·끝 시각), P, f }]
-  function arcs(F, asp) {
+  // g: 고른 사람의 키로 셈한 '떨어지는 빠르기'(없으면 넓게 봄). 사람 몸 위에서 우연히 이어진 점들은 공처럼 떨어지지 않아 걸러짐
+  function arcs(F, asp, g) {
     const N = F.length, w = 1000 / Math.max(1, asp), C = F.map(f => f.c.map(c => ({ t: f.t, s: c[0], x: c[1] * w, y: c[2] * w * asp }))); if (!N) return []; C.forEach((l, i) => l.forEach(p => p.i = i));
-    const all = [];
+    const all = [], lo = g ? g * 0.35 : 350, hi = g ? g * 2.4 : 5000, unit = g ? g / 5.8 : 0; // unit: 사람 키
     const grow = P => {
-      let f = fit(P);
+      let f = fit(P, g);
       for (const dir of [1, -1]) {
         for (;;) {
           const e = dir > 0 ? P[P.length - 1] : P[0]; let best = null;
@@ -71,7 +72,7 @@
             for (const c of C[i]) { const d = Math.hypot(c.x - q[0], c.y - q[1]); if (d < tol && (!best || d < best.d)) best = { d, c }; }
           }
           if (!best) break;
-          const Q = dir > 0 ? [...P, best.c] : [best.c, ...P], g = fit(Q); if (rms(Q, g) > 6 + 0.004 * Math.hypot(...g.vel(best.c.t))) break; P = Q; f = g;
+          const Q = dir > 0 ? [...P, best.c] : [best.c, ...P], h = fit(Q, g); if (rms(Q, h) > 6 + 0.004 * Math.hypot(...h.vel(best.c.t))) break; P = Q; f = h;
         }
       }
       return { P, f };
@@ -82,13 +83,13 @@
     }
     for (const r of all) {
       const P = r.P, X = P.map(p => p.x), Y = P.map(p => p.y); r.a = P[0].t; r.b = P[P.length - 1].t; r.size = Math.hypot(Math.max(...X) - Math.min(...X), Math.max(...Y) - Math.min(...Y)); r.v = r.size / (r.b - r.a); r.e = rms(P, r.f);
-      const slow = r.v < 900; r.ok = r.size > 30 && (P.length >= 5 || !slow) && !(r.b - r.a > 0.2 && slow && (r.f.g < 350 || r.f.g > 5000)) && !(P.length < 6 && slow); // 들고 있는 공(거의 안 움직이거나 휘지 않음)은 뺌
+      const slow = r.v < 900; r.ok = r.size > 30 && (P.length >= 5 || !slow) && !(r.b - r.a > 0.2 && slow && (r.f.g < lo || r.f.g > hi)) && !(P.length < 6 && slow); // 들고 있는 공(거의 안 움직이거나 휘지 않음)은 뺌
       r.score = P.reduce((s, p) => s + 0.5 + p.s, 0) - r.e * 0.25 * Math.sqrt(P.length);
     }
     // 긴 궤적을 먼저 고르고, 짧고 빠른 궤적(타격 직후 등)은 긴 궤적의 처음이나 끝에 바로 이어질 때만 받아들임
     const step = N > 1 ? (F[N - 1].t - F[0].t) / (N - 1) : 0.033, full = r => r.P.length / Math.max(1, Math.round((r.b - r.a) / step) + 1), used = new Set(), out = [];
     const free = r => { const share = r.P.filter(p => used.has(p)).length; return share <= 1 && share / r.P.length <= 0.34; }, take = r => { r.P.forEach(p => used.add(p)); out.push(r); };
-    const long = all.filter(r => r.ok && r.P.length >= 7 && r.b - r.a >= 0.2 && r.size > 45 && full(r) >= 0.55).sort((x, y) => y.score - x.score);
+    const long = all.filter(r => r.ok && r.P.length >= 7 && r.b - r.a >= 0.2 && r.size > (unit ? unit * 0.45 : 45) && full(r) >= 0.55).sort((x, y) => y.score - x.score);
     for (const r of long) if (free(r)) take(r);
     for (let more = true, k = 0; more && k < 4; k++) {
       more = false; const near = [];
@@ -118,11 +119,13 @@
   }
   // 고른 사람의 손 가까이에서 맞은 공을 골라 앞뒤 궤적까지 이음. hand(t): 그때 손 위치, tall: 사람 키 (긴 쪽 1000 기준)
   function choose(A, tHit, hand, tall, motion) {
-    const K = contacts(A), gap = (x, y, t) => Math.min(...hand(t).map(h => Math.hypot(h[0] - x, h[1] - y))) / tall, lim = motion === 'block' ? 1.6 : 0.55; let hit = null, chain = null;
-    for (const k of K) { const d = gap(k.x, k.y, k.t), w = Math.abs(k.t - tHit); if (d < lim && w < 0.35) { const s = d + w * 2; if (!hit || s < hit.s) hit = { ...k, s }; } }
+    const K = contacts(A), gap = (x, y, t) => Math.min(...hand(t).map(h => Math.hypot(h[0] - x, h[1] - y))) / tall, lim = motion === 'block' ? 1.6 : 0.55, over = motion === 'spike' || motion === 'serve'; let hit = null, chain = null;
+    // 맞기 전에 있을 수 없는 궤적은 버림. 스파이크·서브: 치기 직전 공이 손보다 한참 아래에 있을 수 없음, 토스·리시브: 아래에서 솟아오르던 공을 받을 수 없음
+    const sane = (r, t) => { if (motion === 'block') return true; if (!over) return r.f.vel(t)[1] > -tall * 1.2; const q = Math.max(r.a, t - 0.15), y = r.f.at(q)[1]; return y < Math.min(...hand(t).map(h => h[1])) + tall * 0.25; };
+    for (const k of K) { const d = gap(k.x, k.y, k.t), w = Math.abs(k.t - tHit); if (d < lim && w < 0.35 && sane(k.from, k.t)) { const sp = v => Math.hypot(v[0], v[1]), s = d + w * 2 - Math.min(1, k.from.P.length / 14) * 0.3 - Math.min(2, k.from.size / tall) * 0.25 - (over ? (sp(k.v) > sp(k.u) * 1.4 ? 0.35 : 0) : k.v[1] < 0 ? 0.35 : 0); if (!hit || s < hit.s) hit = { ...k, s }; } }
     if (hit) chain = [hit.from, hit.to];
-    else { let best = null; for (const r of A) for (let t = Math.max(r.a, tHit - 0.35); t <= Math.min(r.b, tHit + 0.35); t += 0.03) { const q = r.f.at(t), s = gap(q[0], q[1], t) + Math.abs(t - tHit); if (s < lim + 0.25 && (!best || s < best.s)) best = { s, r }; } if (!best) return null; chain = [best.r]; }
-    for (let k = 0; k < 3; k++) { const p = K.filter(c => c.to === chain[0] && !chain.includes(c.from)).sort((a, b) => a.d - b.d)[0]; if (p) chain.unshift(p.from); const n = K.filter(c => c.from === chain[chain.length - 1] && !chain.includes(c.to)).sort((a, b) => a.d - b.d)[0]; if (n) chain.push(n.to); }
+    else { let best = null; for (const r of A) if (r.a > tHit - 0.05 || sane(r, Math.min(r.b, tHit))) for (let t = Math.max(r.a, tHit - 0.35); t <= Math.min(r.b, tHit + 0.35); t += 0.03) { const q = r.f.at(t), s = gap(q[0], q[1], t) + Math.abs(t - tHit); if (s < lim + 0.25 && (!best || s < best.s)) best = { s, r }; } if (!best) return null; chain = [best.r]; }
+    for (let k = 0; k < 3; k++) { const p = K.filter(c => c.to === chain[0] && !chain.includes(c.from) && c.from.size > tall * 0.4 && c.v[1] < 0).sort((a, b) => b.from.score - a.from.score)[0]; if (p) chain.unshift(p.from); const n = K.filter(c => c.from === chain[chain.length - 1] && !chain.includes(c.to) && c.to.size > tall * 0.4).sort((a, b) => b.to.score - a.to.score)[0]; if (n) chain.push(n.to); }
     const cut = chain.slice(1).map((q, i) => meet(chain[i], q)?.t ?? (chain[i].b + q.a) / 2);
     return { hit, chain, cut, at: t => { const i = cut.findIndex(c => t < c), k = i < 0 ? chain.length - 1 : i, r = chain[k], lo = k ? cut[k - 1] : r.a - 0.02, hi = k < cut.length ? cut[k] : r.b + 0.02; if (t < lo || t > hi) return null; return [...r.f.at(t), r.P.some(p => Math.abs(p.t - t) < 0.04) ? 1 : 0]; } };
   }
