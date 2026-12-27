@@ -414,10 +414,18 @@ async function gemini(prompt: string) {
 const MOTION_KO: Record<string, string> = { toss: "토스", block: "블로킹", spike: "스파이크", under: "언더 리시브", over: "오버 리시브", serve: "서브" };
 const score10 = (x: unknown) => { const n = Math.round(Number(x)); return n >= 1 && n <= 10 ? n : null; };
 async function myRecords(me: Trainee, ids?: number[]) {
-  let q = db.from("vball_records").select("id,created_at,motion_type,score,good_points,improve_points,practice_tips,ai_comment").eq("trainee_id", me.id);
+  let q = db.from("vball_records").select("id,created_at,motion_type,score,good_points,improve_points,practice_tips,ai_comment,ai_model,video_filename,p_good:precise->good_points,p_improve:precise->improve_points").eq("trainee_id", me.id);
   q = ids ? q.in("id", ids.length ? ids : [-1]) : q.gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString());
   const { data } = await q.order("created_at", { ascending: false }).limit(60);
-  return (data || []).map((r: any) => ({ ...r, motion: MOTION_KO[r.motion_type] || r.motion_type }));
+  // 영상 하나에 기록 하나: 정밀분석 결과는 같은 영상의 간단분석 기록에 합쳐서 줌 (예전에 따로 만들어진 정밀 기록 포함)
+  const rows = (data || []) as any[], precise = (r: any) => String(r.ai_model || "").startsWith("정밀");
+  const kept = rows.filter((r) => {
+    if (!precise(r) || !r.video_filename) return true;
+    const s = rows.find((x) => x.id !== r.id && x.video_filename === r.video_filename && x.motion_type === r.motion_type && !precise(x) && !x.p_good);
+    if (!s || ids) return true;
+    s.p_good = r.good_points; s.p_improve = r.improve_points; return false;
+  });
+  return kept.map(({ p_good, p_improve, ai_model: _m, video_filename: _v, ...r }) => ({ ...r, good_points: [...(r.good_points || []), ...(p_good || [])], improve_points: [...(r.improve_points || []), ...(p_improve || [])], motion: MOTION_KO[r.motion_type] || r.motion_type }));
 }
 async function diarySave(me: Trainee, b: any) {
   const date = String(b.date || "");

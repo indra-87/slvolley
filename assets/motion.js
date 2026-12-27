@@ -586,7 +586,17 @@
     };
     const to = i => { touched = true; if (busy) return; cur = clamp(i, 0, n - 1); draw(); };
     const at = e => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1) * cv.width, clamp((e.clientY - r.top) / r.height, 0, 1) * cv.height]; };
-    const setMark = (i, p) => { for (const q in A) if (A[q].auto && !again) delete A[q]; A[i] = p; };
+    const setMark = (i, p) => { for (const q in A) if (A[q].auto && !again) delete A[q]; A[i] = p; setAt = Date.now(); };
+    // 찍은 것을 한 번 더 누르면 지움. 처음 화면에서 앱이 미리 고른 사람은 첫 번째 누름을 '이 사람이 맞음'으로 봄
+    let setAt = 0; const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); return dist(p, [a[0] + dx * t, a[1] + dy * t]); };
+    const again2 = (p, same) => {
+      const a = A[cur]; if (!a) return false; const b = a.box;
+      if (!same && !(b && p[0] > b.x && p[0] < b.x + b.w && p[1] > b.y && p[1] < b.y + b.h) && !(a.pts && Math.min(dist(p, a.pts[0]), ...BONES.map(([u, v]) => segD(p, a.pts[u], a.pts[v]))) < a.h * 0.1)) return false;
+      if (Date.now() - setAt < 500) return true; // 빠르게 두 번 눌린 것은 한 번으로 봄
+      if (a.auto && !again) { delete a.auto; setAt = Date.now(); st.textContent = '이 사람으로 정했어요. 한 번 더 누르면 지워져요.'; }
+      else { delete A[cur]; st.textContent = '지웠어요. 본인을 다시 짚어 주세요.'; }
+      ui(); paint(); return true;
+    };
     const work2 = async f => { busy = true; ui(); await tick(); try { await f(); } catch (e) { console.error(e); st.textContent = '찾는 중에 문제가 생겼어요. 다시 해 보세요.'; } busy = false; if (alive() && bd.contains(cv)) { ui(); paint(); } };
     sl.oninput = () => to(+sl.value); bd.querySelectorAll('[data-d]').forEach(b => b.onclick = () => to(cur + +b.dataset.d));
     if (back) $('.bk2').onclick = back;
@@ -594,10 +604,11 @@
     $('.del').onclick = () => { delete A[cur]; st.textContent = '지웠어요. 다시 짚거나 다른 장면으로 옮겨 보세요.'; ui(); paint(); };
     $('.only').onclick = () => { A[cur] = boxMark(shown, A[cur].box); st.textContent = '이 네모만 기억할게요. 앞뒤 두세 장면도 감싸 주면 더 잘 따라가요.'; ui(); paint(); };
     cv.onclick = e => {
-      if (way !== 'tap' || busy || shownAt !== cur) return; touched = true; const i = cur, [tx, ty] = at(e); st.textContent = '사람을 찾는 중이에요…';
+      if (way !== 'tap' || busy || shownAt !== cur) return; touched = true; const i = cur, [tx, ty] = at(e); if (again2([tx, ty])) return; st.textContent = '사람을 찾는 중이에요…';
       work2(async () => {
         const p = findAt(lm, shown, tx, ty) || await soft(lm, 0.1, () => findAt(lm, shown, tx, ty));
-        if (p) { setMark(i, p); st.textContent = "뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요. 다른 사람이면 '지우기'를 누르고 다시 짚어요."; }
+        const o = A[i]; if (p && o?.pts && dist(p.hip, o.hip) < o.len * 0.35) again2(p.hip, true); // 몸에서 조금 빗나가게 눌러도 같은 사람이면 지움
+        else if (p) { setMark(i, p); st.textContent = "뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요. 다른 사람이면 한 번 더 눌러 지우고 다시 짚어요."; }
         else st.textContent = "여기서는 찾지 못했어요. '네모로 감싸기'로 본인을 감싸 주세요.";
       });
     };
@@ -605,7 +616,7 @@
     cv.onpointermove = e => { if (!from) return; drag = boxOf(from, at(e)); paint(); };
     cv.onpointercancel = () => { from = drag = null; paint(); };
     cv.onpointerup = () => {
-      const b = drag, i = cur; from = drag = null; if (!b) return;
+      const b = drag, i = cur, p0 = from; from = drag = null; if (p0 && (!b || Math.max(b.w, b.h) < shots.h * 0.03) && again2(p0)) return paint(); if (!b) return;
       if (b.h < shots.h * 0.06 || b.w < shots.h * 0.02) { st.textContent = '네모가 너무 작아요. 머리부터 발끝까지 크게 감싸 주세요.'; return paint(); }
       setMark(i, boxMark(shown, b)); st.textContent = '네모 안에서 찾는 중이에요…'; paint();
       work2(async () => {
