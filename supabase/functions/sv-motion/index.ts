@@ -1,6 +1,6 @@
 // 슬기로운 배구생활 · 움직임 정밀 분석 API (sv-motion)
 // 관절 찾기와 숫자 계산은 연수생 기기에서 끝내고, 여기서는 핵심 순간 사진(최대 6장)과 숫자로 AI 피드백 글만 만듭니다.
-// 요청: POST { action: "analyze"(정밀) | "simple"(글로만) | "quota" | "link" | "get" | "list", ... }  /  Authorization: Bearer <sv 토큰>
+// 요청: POST { action: "analyze"(정밀) | "simple"(글로만) | "quota" | "prefs"(내 키) | "link" | "get" | "list", ... }  /  Authorization: Bearer <sv 토큰>
 // 하루 횟수: 정밀과 간단을 합쳐 연수생 DAILY, 강사 DAILY_I (한국 시간 기준, AI 오류면 되돌림)
 // 전에 분석한 영상은 횟수를 쓰지 않음. 비용 보호용으로 하루 전체 요청은 CAP, CAP_I 까지
 import { db, readToken } from "./auth.ts";
@@ -161,6 +161,19 @@ async function quota(me: Me, b: any) {
   return json({ ok: true, limit, left: Math.max(0, limit - u.used), same });
 }
 
+// 내 키: tall을 보내면 저장, 안 보내면 읽기 (본인 것만)
+async function prefs(me: Me, b: any) {
+  if (b.tall !== undefined) {
+    const tall = Math.round(Number(b.tall));
+    if (!(tall >= 130 && tall <= 220)) return fail("키를 130에서 220 사이 숫자로 적어 주세요.");
+    const { error } = await db.from("sv_motion_prefs").upsert({ trainee_id: me.id, tall, updated_at: new Date().toISOString() });
+    if (error) { console.error("키 저장 실패", error.message); return fail("키를 저장하지 못했어요.", 500); }
+    return json({ ok: true, tall });
+  }
+  const { data } = await db.from("sv_motion_prefs").select("tall").eq("trainee_id", me.id).maybeSingle();
+  return json({ ok: true, tall: data?.tall ?? null });
+}
+
 /* ---------------- 간단분석 (고르게 뽑은 사진 6장 → 글로만) ---------------- */
 const SIMPLE = {
   type: "OBJECT", required: ["score", "good_points", "improve_points", "practice_tips", "comment"],
@@ -311,6 +324,7 @@ Deno.serve(async (req) => {
     if (b.action === "analyze") return await analyze(me, b);
     if (b.action === "simple") return await simple(me, b);
     if (b.action === "quota") return await quota(me, b);
+    if (b.action === "prefs") return await prefs(me, b);
     if (b.action === "link") return await link(me, b);
     if (b.action === "list") return await list(me);
     if (b.action === "get") return await get(me, b);
