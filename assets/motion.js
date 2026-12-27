@@ -118,6 +118,43 @@
     return { blobs: out, w: c.width, h: c.height };
   }
   const bmp = b => createImageBitmap(b);
+  const pic = async (s, i) => { while (!s.blobs[i]) { if (s.dead) throw s.dead; await new Promise(r => (s.wait ??= []).push(r)); } return bmp(s.blobs[i]); }; // 아직 안 온 장면이면 기다림
+  const wake = s => { const w = s.wait || []; s.wait = []; w.forEach(f => f()); };
+  // 다시 보기용: 핵심 순간부터 꺼내고, 나머지는 재생하면서 한꺼번에 담고, 빠진 것만 하나씩 채움
+  async function fill(v, times, s, first, alive) {
+    const c = document.createElement('canvas'); c.width = s.w; c.height = s.h; const x = c.getContext('2d'), n = times.length, dt = n > 1 ? times[1] - times[0] : 0.033, jobs = [], got = new Set();
+    const keep = i => { got.add(i); jobs.push(new Promise(r => c.toBlob(b => { s.blobs[i] = b; s.done = (s.done || 0) + 1; s.onp?.(s.done / n); wake(s); r(); }, 'image/jpeg', 0.85))); };
+    const one = async i => { await seek(v, times[i]); x.drawImage(v, 0, 0, c.width, c.height); keep(i); };
+    for (const i of first) { if (!alive()) return; if (!got.has(i)) await one(i); }
+    if (v.requestVideoFrameCallback && n > 12) try {
+      await seek(v, Math.max(0, times[0] - 0.08));
+      await new Promise((res, rej) => {
+        const end = setTimeout(res, (times[n - 1] - times[0]) * 1600 + 2500);
+        const cb = (_, m) => {
+          if (!alive()) { clearTimeout(end); return res(); }
+          let drew = false; for (let i = Math.max(0, Math.floor((m.mediaTime - times[0]) / dt) - 1); i < n && times[i] - m.mediaTime < dt * 0.97; i++) if (times[i] - m.mediaTime > -0.002 && !got.has(i)) { if (!drew) { x.drawImage(v, 0, 0, c.width, c.height); drew = true; } keep(i); }
+          if (m.mediaTime >= times[n - 1]) { clearTimeout(end); return res(); }
+          v.requestVideoFrameCallback(cb);
+        };
+        v.requestVideoFrameCallback(cb); v.onended = () => { clearTimeout(end); res(); }; v.play().catch(rej);
+      });
+    } catch (e) { console.warn('재생하며 담기 안 됨', e); }
+    v.pause(); for (let i = 0; i < n; i++) { if (!alive()) return; if (!got.has(i)) await one(i); }
+    await Promise.all(jobs);
+  }
+  /* 한 번 본 기록의 장면은 이 기기에 두고 다시 씀 (최근 12개, 30일) */
+  const idb = () => new Promise((res, rej) => { const q = indexedDB.open('sv_motion', 1); q.onupgradeneeded = () => q.result.createObjectStore('shots', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  const run1 = (st, f) => new Promise((res, rej) => { const q = f(st); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  async function cache(mode, f) { try { const d = await idb(); try { return await f(d.transaction('shots', mode).objectStore('shots')); } finally { d.close(); } } catch (e) { console.warn('장면 보관 안 됨', e); return null; } }
+  const cacheGet = id => cache('readonly', st => run1(st, q => q.get(id)));
+  const forget = id => cache('readwrite', st => run1(st, q => q.delete(id)));
+  async function cachePut(id, s, t) {
+    if (!id || s.blobs.length !== t.length || [...s.blobs].some(b => !b)) return;
+    await cache('readwrite', st => run1(st, q => q.put({ id, w: s.w, h: s.h, t0: t[0], n: t.length, blobs: [...s.blobs], at: Date.now() })));
+    const old = await cache('readonly', st => new Promise((res, rej) => { const a = [], q = st.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return res(a); a.push([c.value.at, c.key]); c.continue(); }; q.onerror = () => rej(q.error); })) || [];
+    for (const [at, k] of old.sort((a, b) => b[0] - a[0]).filter(([at], i) => i >= 12 || Date.now() - at > 30 * 864e5)) await forget(k);
+  }
+  let last = null; const remember = id => last && cachePut(id, last.shots, last.t); // 방금 분석한 장면을 기록 번호로 보관
   // 영상 지문: 파일 해시 + 길이 + 장면 3곳의 밝기 무늬(가로 이웃 칸보다 밝은지, 16x16)
   async function sign(blob) {
     const hex = a => [...a].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -140,10 +177,11 @@
   /* ---------- 사람 따라가기 ---------- */
   const work = document.createElement('canvas'); work.width = work.height = 448;
   const wx = work.getContext('2d', { willReadFrequently: true });
-  function detectIn(lm, img, cx, cy, side, given) { // given: 저장된 뼈대에서 크기와 옷 색만 다시 구할 때
+  function detectIn(lm, img, cx, cy, side, given, only) { // only: 이 네모 밖은 가림(겹친 다른 사람 막기). // given: 저장된 뼈대에서 크기와 옷 색만 다시 구할 때
     const W = work.width; wx.fillStyle = '#777'; wx.fillRect(0, 0, W, W);
     const x0 = cx - side / 2, y0 = cy - side / 2;
-    wx.drawImage(img, x0, y0, side, side, 0, 0, W, W);
+    if (only) { const k = W / side; wx.save(); wx.beginPath(); wx.rect((only.x - x0) * k, (only.y - y0) * k, only.w * k, only.h * k); wx.clip(); }
+    wx.drawImage(img, x0, y0, side, side, 0, 0, W, W); if (only) wx.restore();
     return (lm ? (lm.detect(work).landmarks || []).map(p => KEEP.map(i => [x0 + p[i].x * side, y0 + p[i].y * side, p[i].visibility ?? 1])) : [given]).map(pts => {
       const hip = mid(pts[7], pts[8]), sh = mid(pts[1], pts[2]);
       const ys = pts.map(q => q[1]), h = Math.max(...ys) - Math.min(...ys);
@@ -164,6 +202,33 @@
     return best;
   }
   // anchors: { 장면번호: 짚은 사람 }. 짚은 장면에서 앞뒤로 따라가고, 두 번 이상 짚었으면 사이에서 가장 자연스럽게 이어 붙임
+  async function soft(lm, c, f) { // 잠시 기준을 낮춰 흐린 사람도 찾기
+    const set = v => lm.setOptions({ minPoseDetectionConfidence: v, minPosePresenceConfidence: v });
+    await set(c); try { return await f(); } finally { await set(0.3); }
+  }
+  const grow = (b, p) => { const d = Math.max(b.w, b.h) * p; return { x: b.x - d, y: b.y - d, w: b.w + 2 * d, h: b.h + 2 * d }; };
+  const boxOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) });
+  async function findIn(lm, img, bx) { // 네모 안의 사람: 크기와 자리를 바꾸고 밝게도 해 보며 찾기
+    const cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2, S = Math.max(bx.w, bx.h), pad = S * 0.12; let best = null;
+    const lit = document.createElement('canvas'); lit.width = img.width; lit.height = img.height; const lx = lit.getContext('2d'); lx.filter = 'brightness(1.4) contrast(1.25)'; lx.drawImage(img, 0, 0);
+    await soft(lm, 0.06, async () => {
+      for (const src of [img, lit]) { for (const k of [1.2, 1.5, 2]) for (const oy of [0, -0.12, 0.12]) {
+        for (const p of detectIn(lm, src, cx, cy + oy * S, S * k, null, grow(bx, 0.03))) {
+          const inn = p.pts.filter(q => q[0] > bx.x - pad && q[0] < bx.x + bx.w + pad && q[1] > bx.y - pad && q[1] < bx.y + bx.h + pad).length / p.pts.length, r = p.h / bx.h;
+          if (inn < 0.8 || r < 0.5 || r > 1.3) continue;
+          const cost = Math.abs(Math.log(r)) + dist(mid(p.sh, p.hip), [cx, cy]) / S + (1 - p.vis) * 0.6 + (1 - inn);
+          if (!best || cost < best.cost) best = { ...p, cost };
+        }
+        await tick();
+      } if (best && best.cost < 0.6) break; }
+    });
+    return best && { ...best, cost: 0, box: bx };
+  }
+  function boxMark(img, bx) { // 뼈대는 못 찾았어도 본인이 여기 있다고 기억: 자리, 크기, 옷 색
+    const c = document.createElement('canvas'); c.width = c.height = 9; const g = c.getContext('2d', { willReadFrequently: true });
+    const col = fy => { const w = bx.w * 0.2, h = bx.h * 0.08; g.drawImage(img, bx.x + bx.w / 2 - w / 2, bx.y + bx.h * fy - h / 2, w, h, 0, 0, 9, 9); const d = g.getImageData(0, 0, 9, 9).data, o = [0, 0, 0]; for (let i = 0; i < d.length; i++) if (i % 4 < 3) o[i % 4] += d[i] / 81; return o; };
+    const hip = [bx.x + bx.w / 2, bx.y + bx.h * 0.52]; return { pts: null, box: bx, hip, sh: [hip[0], bx.y + bx.h * 0.2], h: bx.h, len: bx.h * 0.75, tone: [...col(0.33), ...col(0.6)], vis: 0, cost: 0.6 };
+  }
   async function findAll(lm, img, go) { // 화면에 보이는 사람 모두
     const m = Math.min(img.width, img.height), out = [];
     for (const s of [1, 0.6, 0.4]) { const side = m * s, st = side * 0.6; for (let y = side / 2; y < img.height + side * 0.1; y += st) for (let x = side / 2; x < img.width + side * 0.1; x += st) {
@@ -179,14 +244,17 @@
   async function track(lm, shots, anchors, onp, alive) {
     const n = shots.blobs.length, ks = Object.keys(anchors).map(Number).sort((a, b) => a - b), out = new Array(n).fill(null); let done = 0;
     const total = ks.length ? ks[0] + (n - 1 - ks[ks.length - 1]) + 2 * (ks[ks.length - 1] - ks[0]) : 1;
-    ks.forEach(k => out[k] = { ...anchors[k], cost: 0 });
+    ks.forEach(k => { out[k] = anchors[k].pts ? { ...anchors[k], cost: 0 } : null; }); // 범위만 표시한 장면은 자리만 알려 주는 길잡이
     async function go(i0, end, step) {
-      const first = anchors[i0], res = {}; let last = first, vel = [0, 0], miss = 0, len = first.len; const tone = first.tone;
+      const first = anchors[i0], res = {}; const goal = anchors[end]; let last = first, lastI = i0, vel = [0, 0], miss = 0, len = first.len, tone = first.tone, sure = !!first.pts;
       for (let i = i0 + step; i !== end; i += step) {
         if (!alive()) return null;
-        const img = await bmp(shots.blobs[i]);
-        const g = miss + 1, px = last.hip[0] + vel[0] * Math.min(g, 5), py = last.hip[1] + vel[1] * Math.min(g, 5); let best = null;
-        const look = (side, ox = 0, wide = 0, oy = 0) => { for (const p of detectIn(lm, img, px + ox, py - len * 0.12 + oy, side)) {
+        const img = await pic(shots, i);
+        let only = null; if (first.box && goal?.box) { const f = (i - i0) / (end - i0), A = first.box, B = goal.box, m = q => A[q] + (B[q] - A[q]) * f; only = grow({ x: m('x'), y: m('y'), w: m('w'), h: m('h') }, 0.06 + 0.12 * Math.sin(Math.PI * f)); } // 앞뒤 네모를 이은 범위 안만 봄
+        else if (first.box && !goal && miss < 6) only = grow({ ...first.box, x: first.box.x + last.hip[0] - first.hip[0], y: first.box.y + last.hip[1] - first.hip[1] }, 0.15);
+        const g = miss + 1; let px = last.hip[0] + vel[0] * Math.min(g, 5), py = last.hip[1] + vel[1] * Math.min(g, 5), best = null;
+        if (goal && miss >= 2) { const f = (i - lastI) / (end - lastI); px = last.hip[0] + (goal.hip[0] - last.hip[0]) * f; py = last.hip[1] + (goal.hip[1] - last.hip[1]) * f; } // 놓쳤으면 다음 표시 쪽으로 가며 찾기
+        const look = (side, ox = 0, wide = 0, oy = 0) => { for (const p of detectIn(lm, img, px + ox, py - len * 0.12 + oy, side, null, only)) {
           const d = dist(p.hip, [px, py]) / len, sc = Math.abs(Math.log(p.len / len)), tg = toneGap(p.tone, tone);
           if (d > 0.35 + 0.08 * miss + wide || sc > 0.45 || (wide && tg > 0.1) || (wide > 1 && (tg > 0.075 || p.vis < 0.6))) continue;
           const cost = Math.min(d, 1.4) * (wide ? 0.4 : 1.2) + sc * 0.7 + tg * 2.4 + (1 - p.vis) * 0.4;
@@ -199,9 +267,9 @@
         }
         img.close?.();
         if (best) {
-          res[i] = best;
+          res[i] = best; if (!sure && best.vis > 0.6) { tone = best.tone; sure = true; } // 네모에서 시작했으면 처음 찾은 몸에서 옷 색을 다시 읽음
           const nv = [(best.hip[0] - last.hip[0]) / g, (best.hip[1] - last.hip[1]) / g];
-          vel = [vel[0] * 0.45 + nv[0] * 0.55, vel[1] * 0.45 + nv[1] * 0.55]; len = len * 0.88 + best.len * 0.12; last = best; miss = 0;
+          vel = [vel[0] * 0.45 + nv[0] * 0.55, vel[1] * 0.45 + nv[1] * 0.55]; len = len * 0.88 + best.len * 0.12; last = best; lastI = i; miss = 0;
         } else miss++;
         onp(++done / total); await tick();
       }
@@ -281,7 +349,7 @@
       if (lost(a - f(0.07), pk) > 0.25) unsure.add('takeoff'); if (lost(pk, b + f(0.07)) > 0.25) unsure.add('land');
       return [a, b, Math.min(footY(T.pts[g1]), footY(T.pts[g2])) - footY(T.pts[pk])];
     };
-    if (m === 'spike' || m === 'block') { const [a, b] = jump(); ev.takeoff = Math.min(a, Math.max(0, hit - 2)); ev.land = Math.max(b, Math.min(n - 1, hit + 1)); }
+    if (m === 'spike' || m === 'block') { const [a, b] = jump(); ev.takeoff = Math.min(a, Math.max(0, hit - 2)); ev.land = Math.max(b, Math.min(n - 1, hit + 1)); if (hit - ev.takeoff < f(0.12) || (ev.land - ev.takeoff) * T.dt > 1) unsure.add('takeoff'); } // 사람 점프로 보기 어려운 간격이면 확인 전에는 쓰지 않음
     if (m === 'serve') { const [a, b, up] = jump(); if (up > H * 0.12) { ev.takeoff = Math.min(a, hit); ev.land = Math.max(b, hit); } }
     if (m === 'spike' || m === 'serve') {
       const arm = hitArm(T, hit), from = ev.takeoff != null && ev.takeoff < hit ? ev.takeoff : Math.max(0, hit - f(0.6)); let c = from, bv = -1e9;
@@ -420,6 +488,8 @@
   .mz .tlb{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:15px;font-weight:700}.mz .tlb input{width:84px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.35);background:#fff;color:#0B2A5E;font-size:16px;font-weight:700;text-align:center}.mz .tb.on{background:#fff;color:#0B2A5E}
   .mz .mor{margin-top:4px}.mz .num.new{border-color:#F8BE34;background:rgba(248,190,52,.14)}
   .mz .mis{border-top:1px solid rgba(255,255,255,.16);margin-top:14px;padding-top:14px}.mz .mis h3{font-size:16px;font-weight:700;margin:0 0 2px}.mz .mi{display:flex;align-items:center;gap:12px;border:1.5px dashed rgba(255,255,255,.28);border-radius:14px;padding:12px 12px 12px 14px;margin-top:8px}.mz .mi>div{flex:1;min-width:0}.mz .mi b{font-size:15.5px}.mz .mi .it{flex:none;height:auto;min-height:48px;padding:6px 12px;line-height:1.3;background:#F8BE34;border-color:#F8BE34;color:#0B2A5E}.mz .mx{margin-top:10px;font-size:13px;color:#9FB0D0}
+  .mz .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:13px;background:rgba(255,255,255,.1);margin-top:12px}.mz .seg button{min-height:42px;border:0;border-radius:10px;background:none;color:#C9D3E8;font-size:14.5px;font-weight:700}.mz .seg [aria-checked=true]{background:#fff;color:#0B2A5E}.mz .mk{margin-top:14px}.mz .mk span{color:#9FB0D0}.mz .mk .chips{margin-top:6px}.mz .clr{color:#FFB4A8;border-color:rgba(255,180,168,.5)}
+  .mz .ld{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:14.5px;font-weight:600;color:#fff}
   .mz .graph{width:100%;display:block;margin-top:6px}.mz button:focus-visible,.mz a:focus-visible,.mz input:focus-visible{outline:3px solid #F8BE34;outline-offset:2px}`;
   let root = null, live = 0;
   function shell(title) {
@@ -493,33 +563,64 @@
   /* 사람 고르기 (다시 짚기에도 씀) */
   function person(o, mo, bd, lm, shots, base, anchors, alive, back, mode) {
     const again = Object.keys(anchors).length > 0, n = shots.blobs.length;
-    bd.innerHTML = `<h2>${again ? '잘못 따라간 장면에서 본인을 다시 눌러 주세요' : '분석할 사람의 몸통을 톡 눌러 주세요'}</h2><p>${again ? '짚은 곳을 기준으로 앞뒤를 다시 이어요. 여러 장면을 짚어도 돼요.' : '다른 사람과 겹치지 않고 혼자 잘 보이는 장면으로 옮겨서 눌러 주세요.'}</p>
+    bd.innerHTML = `<h2>${again ? '본인을 다시 짚어 주세요' : '분석할 사람의 몸통을 톡 눌러 주세요'}</h2><p>${again ? '잘못 찍은 표시는 지우고, 놓친 장면에서 본인을 짚으면 앞뒤를 다시 이어요.' : '다른 사람과 겹치지 않고 혼자 잘 보이는 장면으로 옮겨서 눌러 주세요.'}</p>
+      <div class="seg" role="radiogroup" aria-label="고르는 방법"><button type="button" role="radio" data-w="tap">톡 눌러 고르기</button><button type="button" role="radio" data-w="box">네모로 감싸기</button></div>
       <div class="stage"><canvas></canvas></div>
       <div class="ctl"><button class="sq" data-d="-1" type="button" aria-label="한 장면 앞으로">◀</button><input type="range" min="0" max="${n - 1}" aria-label="장면"><button class="sq" data-d="1" type="button" aria-label="한 장면 뒤로">▶</button></div>
-      <p class="st" aria-live="polite" style="min-height:22px;margin-top:6px"></p><button class="go" type="button" disabled>${again ? '다시 따라가기' : '이 사람으로 분석하기'}</button>${back ? '<button class="gh" type="button">그냥 돌아가기</button>' : ''}`;
-    const cv = bd.querySelector('canvas'), x = cv.getContext('2d'), sl = bd.querySelector('input'), st = bd.querySelector('.st'), go = bd.querySelector('.go');
-    cv.width = shots.w; cv.height = shots.h; const A = again ? { ...anchors } : {}; const hitAt = base.kept?.hit ?? base.hit; let cur = again ? (base.T.q[hitAt] ? gapOf(base.T.q) ?? hitAt : hitAt) : 0, tok = 0, touched = false, crowd = null;
-    const draw = async () => {
-      const my = ++tok, img = await bmp(shots.blobs[cur]); if (my !== tok || !alive()) return;
-      x.drawImage(img, 0, 0); if (crowd && cur === 0 && !A[0]) crowd.forEach(p => drawBones(x, p.pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width))); if (A[cur]) drawBones(x, A[cur].pts, true, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); else if (again) drawBones(x, base.T.pts[cur], false, null, cv.width / (cv.getBoundingClientRect().width || cv.width)); sl.value = cur;
+      <p class="st" aria-live="polite" style="min-height:22px;margin-top:6px"></p>
+      <button class="gh only" type="button" style="display:none">뼈대선이 틀려요 · 네모만 쓰기</button><button class="gh del" type="button" style="display:none"><i class="fa-solid fa-eraser" style="margin-right:7px"></i>이 장면에 찍은 것 지우기</button>
+      <div class="mk" style="display:none"><p>찍은 장면 <span>(누르면 그 장면으로 가요)</span></p><div class="chips"></div></div>
+      <button class="go" type="button" disabled>${again ? '다시 따라가기' : '이 사람으로 분석하기'}</button>${back ? '<button class="gh bk2" type="button">그냥 돌아가기</button>' : ''}`;
+    const $ = q => bd.querySelector(q), cv = $('.stage canvas'), x = cv.getContext('2d'), sl = $('.ctl input'), st = $('.st'), go = $('.go'), hitAt = base.kept?.hit ?? base.hit, A = { ...anchors };
+    cv.width = shots.w; cv.height = shots.h; let cur = again ? (base.T.q[hitAt] ? gapOf(base.T.q) ?? hitAt : hitAt) : 0, tok = 0, touched = false, crowd = null, way = 'tap', from = null, drag = null, busy = false;
+    const scale = () => cv.width / (cv.getBoundingClientRect().width || cv.width), marks = () => Object.keys(A).map(Number).sort((p, q) => p - q);
+    const rect = (b, on) => { const k = scale(); x.setLineDash([7 * k, 5 * k]); x.lineWidth = 2.5 * k; x.strokeStyle = on ? '#F8BE34' : '#5EE0B5'; x.strokeRect(b.x, b.y, b.w, b.h); x.setLineDash([]); };
+    let shown = null, shownAt = -1;
+    const paint = () => { if (!shown) return; const a = A[cur], k = scale(); x.drawImage(shown, 0, 0, cv.width, cv.height); if (crowd && cur === 0 && !a) crowd.forEach(p => drawBones(x, p.pts, true, null, k)); if (a?.pts) drawBones(x, a.pts, true, null, k); else if (!a && again) drawBones(x, base.T.pts[cur], false, null, k); if (a?.box) rect(a.box); if (drag) rect(drag, true); };
+    const draw = async () => { const my = ++tok; sl.value = cur; ui(); const img = await pic(shots, cur); if (my !== tok || !alive()) return; shown?.close?.(); shown = img; shownAt = cur; paint(); };
+    const ui = () => {
+      const ks = marks(), a = A[cur]; go.disabled = !ks.length || busy; $('.del').style.display = a ? '' : 'none'; $('.only').style.display = a?.pts && a.box ? '' : 'none'; $('.mk').style.display = ks.length && (again || ks.length > 1 || !A[cur]) ? '' : 'none';
+      $('.mk .chips').innerHTML = ks.map(i => `<button class="chip2${i === cur ? ' on' : ''}" type="button" data-i="${i}">${(base.t[i] - base.t[0]).toFixed(1)}초${A[i].auto ? ' · 앱이 고름' : A[i].pts ? '' : ' · 네모'}</button>`).join('') + (ks.length > 1 ? '<button class="chip2 clr" type="button">모두 지우기</button>' : '');
+      bd.querySelectorAll('.mk [data-i]').forEach(b => b.onclick = () => to(+b.dataset.i)); const c = $('.clr'); if (c) c.onclick = () => { for (const q in A) delete A[q]; st.textContent = '모두 지웠어요. 본인을 다시 짚어 주세요.'; ui(); paint(); };
+      bd.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.w === way))); cv.style.touchAction = way === 'box' ? 'none' : 'manipulation';
     };
-    const to = i => { touched = true; cur = clamp(i, 0, n - 1); draw(); };
+    const to = i => { touched = true; if (busy) return; cur = clamp(i, 0, n - 1); draw(); };
+    const at = e => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1) * cv.width, clamp((e.clientY - r.top) / r.height, 0, 1) * cv.height]; };
+    const setMark = (i, p) => { for (const q in A) if (A[q].auto && !again) delete A[q]; A[i] = p; };
+    const work2 = async f => { busy = true; ui(); await tick(); try { await f(); } catch (e) { console.error(e); st.textContent = '찾는 중에 문제가 생겼어요. 다시 해 보세요.'; } busy = false; if (alive() && bd.contains(cv)) { ui(); paint(); } };
     sl.oninput = () => to(+sl.value); bd.querySelectorAll('[data-d]').forEach(b => b.onclick = () => to(cur + +b.dataset.d));
-    if (back) bd.querySelector('.gh').onclick = back;
-    cv.onclick = async e => {
-      const r = cv.getBoundingClientRect(), at = cur; touched = true; const img = await bmp(shots.blobs[at]); st.textContent = '사람을 찾는 중이에요…'; await tick();
-      const p = findAt(lm, img, (e.clientX - r.left) / r.width * shots.w, (e.clientY - r.top) / r.height * shots.h);
-      if (p) { if (!again) for (const q in A) delete A[q]; A[at] = p; go.disabled = false; st.textContent = '뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요.'; }
-      else st.textContent = '여기서는 찾지 못했어요. 몸이 더 잘 보이는 장면으로 옮겨 다시 눌러 주세요.';
-      draw();
+    if (back) $('.bk2').onclick = back;
+    bd.querySelectorAll('.seg button').forEach(b => b.onclick = () => { way = b.dataset.w; touched = true; st.textContent = way === 'box' ? '머리부터 발끝까지 손가락으로 끌어서 감싸 주세요.' : '본인의 몸통을 눌러 주세요.'; ui(); });
+    $('.del').onclick = () => { delete A[cur]; st.textContent = '지웠어요. 다시 짚거나 다른 장면으로 옮겨 보세요.'; ui(); paint(); };
+    $('.only').onclick = () => { A[cur] = boxMark(shown, A[cur].box); st.textContent = '이 네모만 기억할게요. 앞뒤 두세 장면도 감싸 주면 더 잘 따라가요.'; ui(); paint(); };
+    cv.onclick = e => {
+      if (way !== 'tap' || busy || shownAt !== cur) return; touched = true; const i = cur, [tx, ty] = at(e); st.textContent = '사람을 찾는 중이에요…';
+      work2(async () => {
+        const p = findAt(lm, shown, tx, ty) || await soft(lm, 0.1, () => findAt(lm, shown, tx, ty));
+        if (p) { setMark(i, p); st.textContent = "뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요. 다른 사람이면 '지우기'를 누르고 다시 짚어요."; }
+        else st.textContent = "여기서는 찾지 못했어요. '네모로 감싸기'로 본인을 감싸 주세요.";
+      });
     };
-    draw();
+    cv.onpointerdown = e => { if (way !== 'box' || busy || shownAt !== cur) return; touched = true; from = at(e); drag = null; cv.setPointerCapture?.(e.pointerId); e.preventDefault(); };
+    cv.onpointermove = e => { if (!from) return; drag = boxOf(from, at(e)); paint(); };
+    cv.onpointercancel = () => { from = drag = null; paint(); };
+    cv.onpointerup = () => {
+      const b = drag, i = cur; from = drag = null; if (!b) return;
+      if (b.h < shots.h * 0.06 || b.w < shots.h * 0.02) { st.textContent = '네모가 너무 작아요. 머리부터 발끝까지 크게 감싸 주세요.'; return paint(); }
+      setMark(i, boxMark(shown, b)); st.textContent = '네모 안에서 찾는 중이에요…'; paint();
+      work2(async () => {
+        const p = await findIn(lm, shown, b);
+        if (p) { A[i] = p; st.textContent = '네모 안에서 찾았어요. 뼈대선이 본인과 맞으면 아래 버튼을 눌러 주세요.'; }
+        else st.textContent = '뼈대선은 못 찾았지만 이 자리를 본인으로 기억했어요. 앞뒤 두세 장면도 감싸 주면 더 잘 따라가요.';
+      });
+    };
+    st.textContent = marks().some(i => A[i].auto) ? "아래 '앱이 고름' 장면이 본인인지도 눌러서 확인해 주세요. 아니면 지워 주세요." : ''; draw();
     if (!again) (async () => {
-      const img = await bmp(shots.blobs[0]), on = () => !touched && alive() && bd.contains(cv); st.textContent = '사람을 찾는 중이에요… 기다리지 않고 바로 눌러도 돼요.'; await tick();
+      const img = await pic(shots, 0), on = () => !touched && alive() && bd.contains(cv); st.textContent = '사람을 찾는 중이에요… 기다리지 않고 바로 눌러도 돼요.'; await tick();
       const all = await findAll(lm, img, on).catch(() => null); if (!all || !on()) return;
-      if (all.length === 1) { A[0] = all[0]; go.disabled = false; st.textContent = '이 사람이 맞으면 바로 아래 버튼을 눌러 주세요. 아니면 본인을 눌러 주세요.'; }
-      else { crowd = all.length ? all : null; st.textContent = all.length ? `${all.length}명이 보여요. 본인을 눌러 주세요.` : '본인을 눌러 주세요. 잘 안 보이면 다른 장면으로 옮겨 보세요.'; }
-      draw();
+      if (all.length === 1) { A[0] = { ...all[0], auto: true }; st.textContent = '이 사람이 맞으면 바로 아래 버튼을 눌러 주세요. 아니면 본인을 눌러 주세요.'; }
+      else { crowd = all.length ? all : null; st.textContent = all.length ? `${all.length}명이 보여요. 본인을 눌러 주세요.` : "본인을 눌러 주세요. 안 되면 '네모로 감싸기'를 써 보세요."; }
+      ui(); paint();
     })();
     return new Promise((res, rej) => { go.onclick = () => { touched = true; run(o, mo, bd, lm, shots, base, A, alive, mode).then(res, rej); }; });
   }
@@ -528,10 +629,14 @@
   function gapOf(q) { let b = null, L = 0, s = -1; for (let i = 0; i <= q.length; i++) { if (i < q.length && !q[i]) { if (s < 0) s = i; } else if (s >= 0) { if (i - s > L) { L = i - s; b = (s + i - 1) >> 1; } s = -1; } } return L > 4 ? b : null; }
   async function run(o, mo, bd, lm, shots, base, anchors, alive, mode) {
     root._busy = true;
-    const raw = await track(lm, shots, anchors, progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), alive); if (!raw) return;
+    const follow = pr => track(lm, shots, anchors, pr, alive), hard = Object.values(anchors).some(p => p.box); // 네모를 썼으면 흐린 사람이라 기준을 낮춰 따라감
+    const pr = progress(bd, '움직임을 따라가고 있어요', '이 화면을 켜 두세요. 휴대폰에 따라 1분 안팎 걸릴 수 있어요.'), raw = hard ? await soft(lm, 0.12, () => follow(pr)) : await follow(pr); if (!raw) return;
     const T = { t: base.t, dt: base.dt, ...clean(raw) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; base.T = T;
-    if (seen < 0.35) return errorView(bd, '사람이 가려지거나 너무 작아서 움직임을 따라가지 못했어요. 옆에서, 온몸이 나오게, 다른 사람과 겹치지 않게 찍은 영상으로 해 보세요.', () => open(o));
+    if (seen < 0.35) { // 짚은 것은 그대로 두고 더 짚게 함
+      bd.innerHTML = `<h2>본인을 ${Math.round(seen * 100)}% 장면에서만 찾았어요</h2><p>'네모로 감싸기'로 서너 장면을 더 표시하면 이어질 수 있어요. 그래도 안 되면 간단분석을 쓰거나, 옆에서 온몸이 나오게 다시 찍어 주세요.</p><button class="go" type="button">몇 장면 더 표시하기</button><button class="gh" type="button">닫기</button>`;
+      bd.querySelector('.gh').onclick = close; return new Promise((res, rej) => { bd.querySelector('.go').onclick = () => person(o, mo, bd, lm, shots, base, anchors, alive, null, mode).then(res, rej); });
+    }
     const kept = base.kept ??= { ev: {}, mk: {} }, next = steps(o, mo, bd, shots, base, { lm, anchors }, seen, alive);
     if (mode === 'review') return next.more();
     await quick(o, mo, bd, shots, T, guess(T, o.motion, kept.hit ?? base.hit), seen, alive, next, kept);
@@ -590,7 +695,7 @@
     const $ = q => bd.querySelector(q), cv = $('.stage canvas'), x = cv.getContext('2d'), sl = $('.ctl input'), chips = $('.chips'), go = $('.go'), skip = $('.skip'), all = $('.all');
     cv.width = shots.w; cv.height = shots.h;
     const draw = async () => {
-      const my = ++tok, img = await bmp(shots.blobs[cur]); if (my !== tok || !alive()) return;
+      const my = ++tok, img = await pic(shots, cur); if (my !== tok || !alive()) return;
       x.drawImage(img, 0, 0, cv.width, cv.height); img.close?.(); const k = cv.width / (cv.getBoundingClientRect().width || cv.width);
       if (!isTap(sel) && sel !== 'toss') drawBones(x, T.pts[cur], T.q[cur], null, k);
       if (isTap(sel)) drawMarks(x, m, mk, k, sel);
@@ -684,7 +789,7 @@
     const pick = MO[m].ev.filter(k => ev[k] != null).map(k => [k, ev[k]]).slice(0, 6), f = v => Math.round(v / T.dt); let q = 0;
     for (const r of [-0.8, -0.45, 0.3, -0.2, -1.2, 0.12]) { const i = ev.hit + f(r); if (pick.length < 6 && i >= 0 && i < T.pts.length && pick.every(([, j]) => Math.abs(j - i) >= f(0.09))) pick.push(['x' + ++q, i]); }
     for (const [k, i] of pick.sort((a, b) => a[1] - b[1])) {
-      const img = await bmp(shots.blobs[i]), c = document.createElement('canvas'), w = Math.min(side, shots.w), h = Math.min(side, shots.h), p = mid(shOf(T.pts[i]), hipOf(T.pts[i])), z = Math.min(1.5, 640 / Math.max(w, h));
+      const img = await pic(shots, i), c = document.createElement('canvas'), w = Math.min(side, shots.w), h = Math.min(side, shots.h), p = mid(shOf(T.pts[i]), hipOf(T.pts[i])), z = Math.min(1.5, 640 / Math.max(w, h));
       c.width = Math.round(w * z); c.height = Math.round(h * z);
       c.getContext('2d').drawImage(img, clamp(p[0] - w / 2, 0, shots.w - w), clamp(p[1] - h * 0.55, 0, shots.h - h), w, h, 0, 0, c.width, c.height); img.close?.();
       out.push({ key: k, rel: Math.round((T.t[i] - T.t[ev.hit]) * 100) / 100, time: Math.round(T.t[i] * 100) / 100, image: c.toDataURL('image/jpeg', 0.72) });
@@ -705,6 +810,7 @@
     const box = document.createElement('div'); bd.replaceChildren(box);
     box.innerHTML = '<h2>AI 코치가 살펴보고 있어요</h2><p>핵심 순간 사진과 숫자를 보고 있어요. 10~20초쯤 걸려요.</p><div class="spinner" style="margin:28px auto"></div>';
     const metrics = measure(T, o.motion, ev, mk), frames = await keyShots(shots, T, o.motion, ev);
+    last = { shots, t: T.t };
     const track = { v: 1, w: shots.w, h: shots.h, dt: T.dt, t: T.t.map(t => +t.toFixed(4)), q: T.q, p: T.pts.map(p => p.flatMap(j => [Math.round(j[0]), Math.round(j[1]), Math.round(j[2] * 100)])), ev, ball: mk.ball && mk.ball.map(Math.round), tip: mk.tip && mk.tip.map(Math.round), hand: mk.hand && mk.hand.map(Math.round), net: mk.net && mk.net.map(q => q.map(Math.round)), netH: mk.netH, reach: metrics.reach_cm ? mk.reach : null };
     const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track, redo: o.redo || 0, sig: o.sig ? await o.sig() : null });
     if (!alive()) return; root._busy = false;
@@ -745,7 +851,7 @@
       if (k === 'reach_cm') { const h = d.metrics.net_cm, vs = q => { const g = Math.round((d.metrics.reach_cm - q) / 5) * 5; return `${NET[q]}(${q}cm)${g > 0 ? `보다 약 ${g}cm 위` : g < 0 ? `보다 약 ${-g}cm 아래` : '와 거의 같은 높이'}`; }; return `<div class="num" data-m="${k}" style="grid-column:1/-1"><span>${m === 'block' ? '블로킹 손끝 높이' : '타점 높이'}</span><b style="font-size:24px">${fmt(d.metrics[k])}</b><small>${vs(h || 200)}</small><small>${vs(h === 230 ? 200 : 230)}</small>${pv != null ? `<small>지난번 ${fmt(pv)}</small>` : ''}</div>`; } return `<div class="num" data-m="${k}"><span>${n}</span><b>${fmt(d.metrics[k])}</b>${pv != null ? `<small>지난번 ${fmt(pv)}</small>` : ''}</div>`; };
     bd.innerHTML = `<div class="one"><span class="lv ${esc(f.level)}">${LV[f.level] || ''}</span><h2>${esc(f.focus?.title)}</h2><p>${esc(f.focus?.what)}</p>
         <div class="sub"><b>이렇게 해 보세요</b><p>${esc(f.focus?.how)}</p></div><div class="sub"><b>잘한 점</b><p>${esc((f.good_points || [])[0])}</p></div></div>
-      <div class="stage"><canvas></canvas><div class="cap" aria-live="polite"></div></div>
+      <div class="stage"><canvas></canvas><div class="ld"></div><div class="cap" aria-live="polite"></div></div>
       <div class="ctl"><button class="sq pl" type="button" aria-label="재생"><i class="fa-solid fa-play"></i></button><input type="range" min="0" max="${T.pts.length - 1}" value="0" aria-label="장면"><button class="sq sp" type="button" aria-label="재생 속도">0.25배</button><button class="sq zm" type="button">전체</button></div>
       <div class="chips ec">${keys.map(k => `<button class="chip2" type="button" data-k="${k}">${evName(m, k)}</button>`).join('')}</div>
       ${m === 'spike' || m === 'block' ? '<p style="margin-top:6px;font-size:13px">골반 높이 변화</p><canvas class="graph" height="180"></canvas>' : ''}
@@ -776,7 +882,8 @@
     const at = i => keys.find(k => ev[k] === i);
     const seenJ = (i, js) => T.q[i] && js.every(k => T.pts[i][k][2] >= 0.5);
     async function draw(i) {
-      const t = ++tok, img = await bmp(shots.blobs[i]); if (t !== tok || my !== live) return;
+      const t = ++tok, ld = bd.querySelector('.ld'); if (!shots.blobs[i]) { const say = () => { if (t === tok && ld) ld.textContent = `영상 불러오는 중 ${Math.round((shots.done || 0) / shots.blobs.length * 100)}%`; }; say(); shots.onp = say; }
+      const img = await pic(shots, i); if (ld && t === tok) ld.textContent = ''; if (t !== tok || my !== live) return;
       const [vx, vy, vw, vh] = zoom ? views[i] : [0, 0, shots.w, shots.h], z = cv.width / vw, k = vw / 400, p = T.pts[i], e = at(i);
       x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height); x.setTransform(z, 0, 0, z, -vx * z, -vy * z); x.drawImage(img, 0, 0, shots.w, shots.h); img.close?.();
       if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { const q = T.pts[j][J.wr[arm]], b4 = T.pts[Math.max(0, j - 1)][J.wr[arm]]; if (!T.q[j] || q[2] < 0.5 || dist(q, b4) > H * 0.3) { on = false; continue; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
@@ -827,20 +934,25 @@
   /* ---------- 성장 기록에서 다시 보기 ---------- */
   async function replay(recordId, getBlob, o2) {
     const bd = shell('움직임 다시 보기'); onClose = o2?.onClose || null; const my = live, alive = () => my === live;
-    const p = progress(bd, '기록을 불러오는 중이에요', '영상 크기에 따라 조금 걸릴 수 있어요.');
-    try {
-      const r = await motionApi('get', { record_id: recordId }); if (!alive()) return; if (!r.ok) return errorView(bd, r.message);
-      const d = r.data, k = d.track, mo = MO[d.motion], blob = await getBlob(), v = await openVideo(blob, root, true); if (!alive()) return;
-      const shots = await grab(v, k.t, p, alive); if (!shots) return;
-      const same = Math.abs(shots.w - k.w) < 2 && Math.abs(shots.h - k.h) < 2; shots.w = k.w; shots.h = k.h; // 저장할 때와 크기가 다르면 보기만 함
-      if (same && d.id && o2?.onResult) { // 다시 올리지 않고 여기서 바로 위치를 지정할 수 있게 준비
-        const o = { blob, motion: d.motion, redo: d.id, prefs: loadTall(), sig: o2.sig ? () => o2.sig(blob) : null, onResult: o2.onResult, onClose: o2.onClose }, T = unpack(k), { hit, ...ev } = k.ev, old = !('netH' in k);
+    bd.innerHTML = '<h2>기록을 불러오는 중이에요</h2><div class="spinner" style="margin:28px auto"></div>';
+    const prefs = loadTall(); let film = null; const blob = () => film ??= getBlob();
+    try { // 결과를 먼저 보여 주고 영상은 그 뒤에서 받음. 이 기기에서 본 적이 있으면 받지 않음
+      const [r, had] = await Promise.all([motionApi('get', { record_id: recordId }), cacheGet(recordId)]); if (!alive()) return; if (!r.ok) return errorView(bd, r.message);
+      const d = r.data, k = d.track, mo = MO[d.motion], hit1 = had && had.n === k.t.length && Math.abs(had.t0 - k.t[0]) < 0.002 && had.w === k.w && had.h === k.h;
+      const shots = { w: k.w, h: k.h, blobs: hit1 ? had.blobs : new Array(k.t.length) };
+      last = { shots, t: k.t };
+      if (!hit1) (async () => {
+        try { const v = await openVideo(await blob(), root, true); if (!alive()) return; const e = k.ev; await fill(v, k.t, shots, [e.hit, ...Object.values(e)].filter(i => Number.isInteger(i) && i >= 0 && i < k.t.length), alive); if (alive()) await cachePut(recordId, shots, k.t); }
+        catch (e) { console.error(e); shots.dead = e; wake(shots); if (alive()) { const l = bd.querySelector('.ld'); if (l) l.textContent = '영상을 불러오지 못했어요'; } }
+      })();
+      if (d.id && o2?.onResult) { // 다시 올리지 않고 여기서 바로 위치를 지정할 수 있게 준비
+        const o = { blob, motion: d.motion, redo: d.id, prefs, sig: null, onResult: o2.onResult, onClose: o2.onClose }, T = unpack(k), { hit, ...ev } = k.ev, old = !('netH' in k);
         if (old) for (const q in ev) if (q !== 'toss') delete ev[q]; // 초기 기록에는 확인하지 않은 순간이 섞여 있어 다시 물음
         const base = { t: k.t, dt: k.dt, hit, T, kept: { ev, mk: { ball: k.ball || null, tip: k.tip || null, net: k.net || null }, tag: d.toss_tag || '', netH: k.netH || 0 } };
         if (k.netH) try { localStorage.getItem('sv_net_h') || localStorage.setItem('sv_net_h', k.netH); } catch { /* 저장 안 돼도 계속 */ }
         const ctx = { anchors: {}, ready: async () => {
           ctx.lm = await progressLoad(bd, loadModel()); let b = -1, bv = -1; T.q.forEach((q, i) => { const c = q ? T.pts[i].reduce((s, j) => s + j[2], 0) : -1; if (c > bv) { bv = c; b = i; } });
-          const h = hipOf(T.pts[b]), img = await bmp(shots.blobs[b]); ctx.anchors[b] = detectIn(null, img, h[0], h[1], body(T) * 1.6, T.pts[b])[0]; // 가장 또렷한 장면을 기준으로 삼음
+          const h = hipOf(T.pts[b]), img = await pic(shots, b); ctx.anchors[b] = detectIn(null, img, h[0], h[1], body(T) * 1.6, T.pts[b])[0]; ctx.anchors[b].auto = true; // 가장 또렷한 장면을 기준으로 삼음
         } };
         d.next = steps(o, mo, bd, shots, base, ctx, T.q.reduce((s, q) => s + q, 0) / T.q.length, alive);
         const t = await Promise.race([o.prefs, new Promise(q => setTimeout(q, 2500))]); if (!alive()) return;
@@ -856,5 +968,5 @@
       return await r.json();
     } catch { return { ok: false, message: '인터넷 연결을 확인해 주세요.' }; }
   }
-  window.SvMotion = { open, replay, close, sign, api: motionApi, load: loadModel, saving: false, _t: { guess, measure, unpack, body, facing } };
+  window.SvMotion = { open, replay, close, remember, forget, sign, api: motionApi, load: loadModel, saving: false, _t: { guess, measure, unpack, body, facing } };
 })();

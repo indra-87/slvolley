@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-ver="9">
+<html lang="ko" data-ver="10">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/motion.js?v=9" defer></script>
+<script src="assets/motion.js?v=10" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -1324,6 +1324,7 @@ async function linkMotion(analysis, recordId) {
   if (!analysis.motion_id) return;
   const d = await SvMotion.api("link", { id: analysis.motion_id, record_id: recordId });
   if (!d.ok) console.warn("정밀 분석 연결 실패", d.message);
+  SvMotion.remember(recordId); // 다시 볼 때 바로 열리게 장면을 이 기기에 둠
 }
 
 function renderResult(data) {
@@ -2216,16 +2217,25 @@ async function exportPdf(records, title, filename) {
 /* 성장 기록의 정밀분석: 다시 보기, 그리고 간단분석 기록의 영상으로 새로 분석하기 */
 const isPrecise = r => String(r.ai_model || "").startsWith("정밀");
 const preciseTwin = r => historyRows.find(q => q.id !== r.id && q.video_filename === r.video_filename && isPrecise(q));
-async function recordBlob(r) {
-  const res = await fetch(EDGE_URL + "?action=stream&filename=" + encodeURIComponent(r.video_filename));
-  if (!res.ok) throw new Error("영상 받기 실패"); return await res.blob();
+let filmGot = null; // 마지막에 받은 영상 하나는 다시 받지 않고 씀
+function recordBlob(r) {
+  const name = r.video_filename; if (filmGot?.name === name) return filmGot.p;
+  parkVideos();
+  const p = (async () => { const res = await fetch(EDGE_URL + "?action=stream&filename=" + encodeURIComponent(name)); if (!res.ok) throw new Error("영상 받기 실패"); return await res.blob(); })();
+  filmGot = { name, p }; p.catch(() => { if (filmGot?.p === p) filmGot = null; }); return p;
 }
+// 기록 목록의 영상은 화면에 보일 때만 받고, 정밀분석 영상을 받는 동안에는 멈춤
+const videoSeen = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting && !v.getAttribute("src") && !document.querySelector(".mz")) v.src = v.dataset.src; }), { rootMargin: "80px" });
+function parkVideos() {
+  document.querySelectorAll("#historyList video[data-src]").forEach(v => { if (v.readyState < 2 && v.getAttribute("src")) { v.removeAttribute("src"); v.load(); } });
+}
+function wakeVideos() { document.querySelectorAll("#historyList video[data-src]").forEach(v => { videoSeen.unobserve(v); videoSeen.observe(v); }); }
 const preciseData = q => { const f = q.feedback; return { score: null, good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: q.id }; };
 // 결과 저장을 차례로 하고, 창을 닫으면 목록을 새로 그림
 function historySaver(work) {
   let changed = false, line = Promise.resolve();
   return {
-    onClose: () => { if (changed && !SvMotion.saving) loadHistory(); },
+    onClose: () => { wakeVideos(); if (changed && !SvMotion.saving) loadHistory(); },
     onResult: (q, frames, redo) => {
       changed = true; SvMotion.saving = (SvMotion.saving || 0) + 1;
       line = line.then(() => work(preciseData(q), frames, redo)).catch(e => { console.error(e); showToast("⚠️ 결과를 기록에 저장하지 못했어요"); })
@@ -2267,7 +2277,7 @@ function buildRecordCard(r) {
   let videoHtml = "";
   if (r.video_status === "done" && r.video_filename) {
     const src = EDGE_URL + "?action=stream&filename=" + encodeURIComponent(r.video_filename);
-    videoHtml = `<video controls playsinline class="w-full rounded-[12px] mt-3" style="max-height:340px;background:#000" src="${src}"></video>`;
+    videoHtml = `<video controls playsinline class="w-full rounded-[12px] mt-3" style="max-height:340px;min-height:180px;background:#000" preload="metadata" data-src="${src}"></video>`;
   } else if (r.video_status === "uploading") {
     videoHtml = `<div class="chip mt-3" style="background:var(--amber-l);color:#B45309"><i class="fa-solid fa-cloud-arrow-up mr-1"></i>NAS로 영상 전송 중...</div>`;
   } else if (r.video_status === "failed") {
@@ -2322,6 +2332,7 @@ function buildRecordCard(r) {
     </div>
   `;
 
+  const film = wrap.querySelector("video[data-src]"); if (film) videoSeen.observe(film);
   wrap.querySelector('[data-role="motion"]')?.addEventListener("click", () => openMotionRecord(r));
   wrap.querySelector('[data-role="twin"]')?.addEventListener("click", () => openMotionRecord(preciseTwin(r)));
   wrap.querySelector('[data-role="precise"]')?.addEventListener("click", () => preciseFromRecord(r));
@@ -2362,7 +2373,7 @@ function buildRecordCard(r) {
       const res = await fetch(SB_URL + "/rest/v1/vball_records?id=eq." + r.id, { method: "DELETE", headers: SB_HEADERS });
       if (!res.ok) throw new Error();
       wrap.remove();
-      historyRows = historyRows.filter(row => row.id !== r.id);
+      historyRows = historyRows.filter(row => row.id !== r.id); SvMotion.forget(r.id);
       if (shared) renderHistory();
       showToast("🗑️ 삭제됐어요");
     } catch { showToast("⚠️ 삭제 실패"); }
