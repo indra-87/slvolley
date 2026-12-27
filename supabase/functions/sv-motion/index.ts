@@ -1,0 +1,259 @@
+// 슬기로운 배구생활 · 움직임 정밀 분석 API (sv-motion)
+// 관절 찾기와 숫자 계산은 연수생 기기에서 끝내고, 여기서는 핵심 순간 사진(최대 6장)과 숫자로 AI 피드백 글만 만듭니다.
+// 요청: POST { action: "analyze" | "link" | "get" | "list", ... }  /  Authorization: Bearer <sv 토큰>
+// 하루 횟수: 연수생 DAILY, 강사 DAILY_I (한국 시간 기준, AI 오류면 되돌림)
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const DAILY = 5, DAILY_I = 30;
+const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (d: unknown, s = 200) =>
+  new Response(JSON.stringify(d), { status: s, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
+const fail = (message: string, s = 400) => json({ ok: false, message }, s);
+
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const db = createClient(Deno.env.get("SUPABASE_URL")!, SERVICE_KEY, { auth: { persistSession: false } });
+const SECRET = Deno.env.get("SV_TOKEN_SECRET") || SERVICE_KEY; // sv-api 와 같아야 함
+const INSTRUCTOR = "강사";
+const str = (x: unknown, n = 200) => String(x ?? "").trim().slice(0, n);
+const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); // KST
+const within = (ends?: string | null) => !ends || today() <= ends;
+
+/* 토큰 확인 (sv-api 의 readToken 과 같은 방식) */
+const enc = new TextEncoder();
+let keyP: Promise<CryptoKey> | null = null;
+const hkey = () => keyP ??= crypto.subtle.importKey("raw", enc.encode("sv:" + SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s: string) => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+async function sign(p: string) { return b64u(await crypto.subtle.sign("HMAC", await hkey(), enc.encode(p))); }
+type Tok = { r: "t" | "i" | "a"; id: number | null; n: string; e: number };
+async function readToken(req: Request): Promise<Tok | null> {
+  const [p, s] = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").split(".");
+  if (!p || !s) return null;
+  const good = await sign(p);
+  if (good.length !== s.length) return null;
+  let diff = 0; for (let i = 0; i < s.length; i++) diff |= good.charCodeAt(i) ^ s.charCodeAt(i);
+  if (diff) return null;
+  try {
+    const o = JSON.parse(decodeURIComponent(escape(unb64u(p)))) as Tok;
+    return o.e > Date.now() ? o : null;
+  } catch { return null; }
+}
+
+type Me = { id: number; name: string; batch: string; active: boolean; enabled_override: boolean | null };
+async function whoami(req: Request): Promise<Me | null> {
+  const t = await readToken(req);
+  if (!t || t.id == null) return null;
+  const { data } = await db.from("vball_trainees").select("id,name,batch,active,enabled_override").eq("id", t.id).maybeSingle();
+  return data && data.active ? data as Me : null;
+}
+// AI 동작 분석이 열려 있는지 (sv-api 의 featureMap 과 같은 규칙)
+async function aiOpen(me: Me) {
+  if (me.batch === INSTRUCTOR) return true;
+  const mine = String(me.batch || "1기").split(",").map((x) => x.trim()).filter(Boolean);
+  const [{ data: master }, { data: bcs }] = await Promise.all([
+    db.from("vball_config").select("*").eq("id", 1).maybeSingle(),
+    db.from("vball_batch_config").select("*").in("batch", mine),
+  ]);
+  if (master && !(master.enabled && within(master.active_until))) return false;
+  if (me.enabled_override != null) return me.enabled_override;
+  return mine.some((b) => { const c = (bcs || []).find((x: any) => x.batch === b); return c ? !!c.enabled && within(c.active_until) : true; });
+}
+
+/* ---------------- 숫자 → 글 (판정은 여기서 정해 AI가 거꾸로 읽지 않게 함) ---------------- */
+const MOTION: Record<string, { ko: string; look: string; keys: string[] }> = {
+  spike: { ko: "스파이크", keys: ["toss", "start", "takeoff", "cock", "hit", "land"],
+    look: "출발과 점프 타이밍 → 공을 몸 앞에 두고 때리는지 → 공중에서 때리는 팔을 어깨 뒤로 당겼다가 앞으로 치는 스윙 → 착지. 앞의 것이 틀렸으면 앞의 것을 먼저 고칠 점으로 고릅니다." },
+  serve: { ko: "서브", keys: ["toss", "cock", "hit", "follow", "takeoff", "land"], look: "공을 올린 위치 → 공을 몸 앞에서 때리는지 → 팔을 뒤로 당겼다가 치는 스윙 → 체중 이동" },
+  toss: { ko: "토스", keys: ["ready", "hit", "follow"], look: "이마 위에서 공을 받는지 → 무릎을 쓰는지 → 몸이 뒤로 젖혀지지 않는지 → 끝까지 팔을 펴는지" },
+  over: { ko: "오버 리시브", keys: ["ready", "hit", "follow"], look: "공 아래로 먼저 움직였는지 → 이마 위에서 받는지 → 무릎과 팔을 함께 펴는지" },
+  under: { ko: "언더 리시브", keys: ["ready", "hit", "follow"], look: "무릎을 낮췄는지 → 두 팔을 펴서 면을 만들었는지 → 공과 몸 사이 거리 → 팔만 휘두르지 않는지" },
+  block: { ko: "블로킹", keys: ["ready", "takeoff", "hit", "land"], look: "점프 전 준비 자세 → 팔을 곧게 뻗어 손을 네트 가까이 두는지 → 착지 균형" },
+};
+const KEY_KO: Record<string, string> = { toss: "토스(공이 손을 떠남)", start: "출발", takeoff: "도약", cock: "팔 당김", hit: "타격(공 닿음)", land: "착지", ready: "준비", follow: "마무리" };
+const RANGE: Record<string, [number, number]> = {
+  peak_diff: [-0.6, 0.6], toss_start: [-2, 3], toss_takeoff: [-1, 4], toss_hit: [0, 5], airtime: [0.1, 1.1], jump_cm: [1, 150], jump_v: [0.3, 6],
+  hit_elbow: [0, 180], land_knee: [0, 180], hit_knee: [0, 180], ext_elbow: [0, 180], ball_front: [-2, 2], arm_back: [-1, 1], lean: [-90, 90],
+};
+function cleanMetrics(x: any) {
+  const o: Record<string, number> = {};
+  for (const [k, [a, b]] of Object.entries(RANGE)) { const v = x?.[k]; if (typeof v === "number" && isFinite(v) && v >= a && v <= b) o[k] = Math.round(v * 1000) / 1000; }
+  return o;
+}
+function describe(motion: string, m: Record<string, number>) {
+  const L: string[] = [], n = (v: number) => Math.abs(v).toFixed(2);
+  if (m.peak_diff != null) {
+    if (m.peak_diff > 0.07) L.push(`타격 시점: 점프 최고점을 지나 ${n(m.peak_diff)}초 뒤, 내려오면서 맞음 → 점프가 공보다 빨랐음 (출발이나 도약을 조금 늦춰야 함)`);
+    else if (m.peak_diff < -0.07) L.push(`타격 시점: 점프 최고점보다 ${n(m.peak_diff)}초 앞, 올라가면서 맞음 → 점프가 공보다 늦었음 (출발이나 도약을 조금 당겨야 함)`);
+    else L.push("타격 시점: 점프 최고점 근처에서 맞음 → 점프 타이밍 좋음");
+  }
+  if (m.toss_start != null) L.push(m.toss_start < 0 ? `출발: 토스가 손을 떠나기 ${n(m.toss_start)}초 전에 이미 출발함` : `출발: 토스가 손을 떠나고 ${n(m.toss_start)}초 뒤`);
+  if (m.toss_takeoff != null) L.push(`도약: 토스가 손을 떠나고 ${n(m.toss_takeoff)}초 뒤`);
+  if (m.ball_front != null) L.push(m.ball_front >= 0.1 ? "공 위치: 타격 때 공이 어깨보다 앞에 있음 → 좋음" : m.ball_front > -0.05 ? "공 위치: 타격 때 공이 거의 머리 위에 있음 → 조금 더 앞에 두어야 함" : "공 위치: 타격 때 공이 몸 뒤에 있음 → 공 밑으로 너무 들어감");
+  if (m.arm_back != null) L.push(m.arm_back >= 0.05 ? "팔 당김: 때리는 손이 어깨 뒤까지 감 → 좋음" : "팔 당김: 때리는 손이 어깨 뒤로 충분히 가지 않음");
+  if (m.hit_elbow != null) L.push(`공이 닿을 때 팔꿈치 각도: ${Math.round(m.hit_elbow)}도 (180도가 완전히 편 것)`);
+  if (m.ext_elbow != null) L.push(`공을 보낸 뒤 팔꿈치가 가장 펴졌을 때: ${Math.round(m.ext_elbow)}도`);
+  if (m.hit_knee != null) L.push(`공이 닿을 때 무릎 각도: ${Math.round(m.hit_knee)}도 (180도가 곧게 선 것)`);
+  if (m.lean != null) L.push(Math.abs(m.lean) < 4 ? "상체: 거의 곧음" : `상체: ${m.lean > 0 ? "앞으로" : "뒤로"} ${Math.abs(Math.round(m.lean))}도 기울어짐`);
+  if (m.airtime != null) L.push(`체공 시간: ${n(m.airtime)}초`);
+  if (m.land_knee != null) L.push(`착지 뒤 무릎이 가장 굽혀졌을 때: ${Math.round(m.land_knee)}도${m.land_knee > 160 ? " → 무릎을 거의 편 채 착지함 (다칠 수 있어 먼저 고쳐야 함)" : ""}`);
+  return L;
+}
+
+/* ---------------- AI ---------------- */
+const S = { type: "STRING" }, A = (min: number, max: number) => ({ type: "ARRAY", items: S, minItems: min, maxItems: max });
+const SCHEMA = {
+  type: "OBJECT", required: ["level", "good_points", "focus", "next_points", "practice_tips", "comment", "moments"],
+  properties: {
+    level: { type: "STRING", enum: ["good", "more", "practice"] }, good_points: A(1, 2),
+    focus: { type: "OBJECT", required: ["title", "what", "how"], properties: { title: S, what: S, how: S } },
+    next_points: A(0, 2), practice_tips: A(0, 2), comment: S,
+    moments: { type: "ARRAY", items: { type: "OBJECT", required: ["key", "caption"], properties: { key: S, caption: S } } },
+  },
+};
+async function gemini(parts: unknown[]) {
+  const key = Deno.env.get("GEMINI_API_KEY");
+  if (!key) throw new Error("AI 키가 설정되어 있지 않아요.");
+  let last = "";
+  for (const model of GEMINI_MODELS) for (let tries = 0; tries < 2; tries++) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, signal: AbortSignal.timeout(45000),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000, responseMimeType: "application/json", responseSchema: SCHEMA } }),
+      });
+      const d = await r.json();
+      if (!r.ok) { last = `${model} ${r.status} ${d?.error?.message || ""}`; console.log(last); if (r.status === 429 || r.status >= 500) { await new Promise((q) => setTimeout(q, 1200)); continue; } break; }
+      const t = (d?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || "").join("");
+      const o = JSON.parse(t.replace(/```json|```/g, "").trim());
+      if (o?.focus?.title) return { out: o, model, usage: d.usageMetadata };
+      last = "빈 응답";
+    } catch (e) { last = String(e); console.log(model, last); }
+  }
+  throw new Error(last);
+}
+
+async function analyze(me: Me, b: any) {
+  const mo = MOTION[b.motion];
+  if (!mo) return fail("동작 종류를 확인해 주세요.");
+  const frames = (Array.isArray(b.frames) ? b.frames : []).slice(0, 6).map((f: any) => ({ key: mo.keys.includes(f?.key) ? f.key as string : "", b64: String(f?.image || "").replace(/^data:image\/jpeg;base64,/, "") }))
+    .filter((f: any) => f.key && f.b64.length > 500 && f.b64.length < 700000 && /^[A-Za-z0-9+/=]+$/.test(f.b64));
+  if (frames.length < 2) return fail("분석할 장면이 없어요. 다시 시도해 주세요.");
+  const track = b.track;
+  if (!track || !Array.isArray(track.t) || !Array.isArray(track.p) || JSON.stringify(track).length > 400000) return fail("움직임 기록이 올바르지 않아요. 다시 시도해 주세요.");
+  if (!(await aiOpen(me))) return fail("지금은 AI 동작 분석을 쓸 수 없는 기간이에요.", 403);
+
+  const limit = me.batch === INSTRUCTOR ? DAILY_I : DAILY, day = today();
+  const { data: used, error: ue } = await db.rpc("sv_motion_take", { p_trainee: me.id, p_date: day, p_limit: limit });
+  if (ue) return fail("잠시 후 다시 해 주세요.", 500);
+  if (used == null) return fail(`오늘 정밀 분석 ${limit}번을 모두 썼어요. 내일 다시 할 수 있어요.`, 429);
+
+  const metrics = cleanMetrics(b.metrics), facts = describe(b.motion, metrics);
+  const prompt = `당신은 초등·중등 교사 대상 배구 연수의 따뜻하고 정확한 배구 코치입니다. 연수생이 "${mo.ko}" 영상을 집에서 돌려 보며 배구일기를 쓰고, 내일 스스로 고쳐 볼 한 가지를 찾으려고 합니다.
+아래에 핵심 순간 사진 ${frames.length}장(시간 순서)과 영상에서 잰 값이 있습니다. 여러 사람이 보이면 사진 한가운데 사람이 분석 대상입니다.
+
+[잰 값]
+${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사진만 보고 판단)"}
+
+[보는 순서] ${mo.look}
+
+[규칙]
+1. 고칠 점(focus)은 딱 하나만 고릅니다. 다칠 위험이 뚜렷하면 그것을 먼저, 아니면 [보는 순서]에서 처음 걸리는 것으로 고릅니다. 모두 좋으면 더 잘하기 위한 도전 하나를 고릅니다.
+2. 잰 값과 사진에서 실제로 보이는 것만 말합니다. 잰 값의 판정을 뒤집지 않습니다. 안 보이거나 흐린 것은 언급하지 않습니다. 잰 값에 없는 숫자를 만들지 않습니다.
+3. 프로 선수 평균이나 표준 각도 같은 기준 수치를 지어내지 않습니다.
+4. 쉬운 존댓말(~해요, ~해 보세요)로 짧게 씁니다. 전문 용어와 영어를 피합니다. 의학적 조언은 하지 않습니다.
+5. 이모지를 쓰지 않습니다.
+
+[쓸 내용]
+- level: 전체 느낌. good(좋아요) / more(조금 더) / practice(연습 필요)
+- good_points: 구체적으로 잘한 점 1~2개, 각 한 문장
+- focus.title: 내일 고칠 한 가지를 행동으로, 20자 안팎 (예: "공을 조금 더 보고 출발하세요")
+- focus.what: 지금 어떤 모습인지 한두 문장
+- focus.how: 내일 바로 해 볼 연습 한 가지. 혼자 또는 짝과 할 수 있게, 횟수를 넣어 한두 문장
+- next_points: 그다음에 볼 점 0~2개, 각 한 문장
+- practice_tips: next_points를 고치는 연습 방법, 같은 순서로 같은 개수
+- comment: 격려 한두 문장
+- moments: 사진마다 그 순간의 관찰을 25자 안팎 한 문장으로. key는 ${frames.map((f: any) => `"${f.key}"`).join(", ")}`;
+  const parts: unknown[] = [{ text: prompt }];
+  for (const f of frames) parts.push({ text: `[${f.key}] ${KEY_KO[f.key]} 순간` }, { inline_data: { mime_type: "image/jpeg", data: f.b64 } });
+
+  let ai;
+  try { ai = await gemini(parts); } catch (e) {
+    console.error("AI 실패", String(e)); await db.rpc("sv_motion_refund", { p_trainee: me.id, p_date: day });
+    return fail("AI 코치가 지금 답하지 못했어요. 횟수는 줄지 않았어요. 잠시 후 다시 해 주세요.", 502);
+  }
+  console.log("사용량", ai.model, JSON.stringify(ai.usage || {}));
+  const o = ai.out, list = (x: unknown, n: number) => (Array.isArray(x) ? x : []).slice(0, n).map((v) => str(v, 400)).filter(Boolean);
+  const focus = { title: str(o.focus.title, 60), what: str(o.focus.what, 400), how: str(o.focus.how, 400) };
+  const feedback = {
+    level: ["good", "more", "practice"].includes(o.level) ? o.level : "more", good_points: list(o.good_points, 2), focus,
+    improve_points: [`${focus.title.replace(/[.\s]+$/, "")}. ${focus.what}`, ...list(o.next_points, 2)], practice_tips: [focus.how, ...list(o.practice_tips, 2)], comment: str(o.comment, 400),
+    moments: (Array.isArray(o.moments) ? o.moments : []).filter((q: any) => frames.some((f: any) => f.key === q?.key)).slice(0, 6).map((q: any) => ({ key: q.key, caption: str(q.caption, 80) })), ai_model: ai.model,
+  };
+
+  const { data: past } = await db.from("sv_motion").select("metrics,toss_tag,created_at").eq("trainee_id", me.id).eq("motion", b.motion).not("record_id", "is", null).order("created_at", { ascending: false }).limit(30);
+  const tag = b.motion === "spike" && ["low", "high"].includes(b.toss_tag) ? b.toss_tag as string : null;
+  const { data: row, error } = await db.from("sv_motion").insert({ trainee_id: me.id, motion: b.motion, toss_tag: tag, metrics, feedback, track }).select("id").single();
+  if (error) console.error("저장 실패", error.message);
+  return json({ ok: true, id: row?.id ?? null, feedback, left: Math.max(0, limit - used), prev: past?.[0] ? { metrics: past[0].metrics, at: past[0].created_at } : null, compare: compareToss(tag, metrics, past || []) });
+}
+// 낮은 토스와 높은 토스에서 출발을 다르게 했는지
+function compareToss(tag: string | null, m: Record<string, number>, past: any[]) {
+  if (!tag || m.toss_start == null) return null;
+  const other = past.find((p) => p.toss_tag && p.toss_tag !== tag && p.metrics?.toss_start != null && Date.now() - new Date(p.created_at).getTime() < 14 * 864e5);
+  if (!other) return null;
+  const hi = tag === "high" ? m.toss_start : other.metrics.toss_start, lo = tag === "low" ? m.toss_start : other.metrics.toss_start, d = hi - lo;
+  const head = `낮은 토스는 ${lo.toFixed(2)}초, 높은 토스는 ${hi.toFixed(2)}초 뒤에 출발했어요. `;
+  if (d > 0.1) return head + "높은 공을 더 기다렸다 출발했어요. 잘하고 있어요.";
+  if (d < -0.1) return head + "높은 공에서 오히려 더 빨리 출발했어요. 공이 꼭대기에 오르는 것을 보고 출발해 보세요.";
+  return head + "공 높이가 달라도 거의 같은 때에 출발했어요. 높은 공은 조금 더 기다려 보세요.";
+}
+
+// 성장 기록(vball_records)과 연결 — 본인 것끼리만
+async function link(me: Me, b: any) {
+  const { data: r } = await db.from("vball_records").select("id").eq("id", Number(b.record_id) || 0).eq("trainee_id", me.id).maybeSingle();
+  if (!r) return fail("기록을 찾을 수 없어요.", 404);
+  const { data, error } = await db.from("sv_motion").update({ record_id: r.id }).eq("id", Number(b.id) || 0).eq("trainee_id", me.id).is("record_id", null).select("id");
+  return error || !data?.length ? fail("연결하지 못했어요.") : json({ ok: true });
+}
+async function list(me: Me) {
+  const { data } = await db.from("sv_motion").select("record_id,level:feedback->>level").eq("trainee_id", me.id).not("record_id", "is", null);
+  return json({ ok: true, items: data || [] });
+}
+async function get(me: Me, b: any) {
+  const { data: r } = await db.from("sv_motion").select("*").eq("record_id", Number(b.record_id) || 0).eq("trainee_id", me.id).maybeSingle();
+  if (!r) return fail("움직임 기록을 찾을 수 없어요.", 404);
+  const { data: p } = await db.from("sv_motion").select("metrics").eq("trainee_id", me.id).eq("motion", r.motion).not("record_id", "is", null).lt("created_at", r.created_at).order("created_at", { ascending: false }).limit(1);
+  return json({ ok: true, data: { motion: r.motion, metrics: r.metrics, feedback: r.feedback, track: r.track, prev: p?.[0] ? { metrics: p[0].metrics } : null } });
+}
+
+// AI 모델을 쓸 수 있는지 확인 (글을 만들지 않아 비용 없음)
+async function check() {
+  const key = Deno.env.get("GEMINI_API_KEY") || "";
+  const models = await Promise.all(GEMINI_MODELS.map(async (m) => {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}`, { headers: { "x-goog-api-key": key } }).catch(() => null);
+    await r?.body?.cancel(); return { model: m, status: r?.status ?? 0 };
+  }));
+  return json({ ok: models.some((m) => m.status === 200), models });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return fail("POST만 됩니다.", 405);
+  try {
+    const b = await req.json().catch(() => null);
+    if (!b) return fail("요청이 올바르지 않아요.");
+    if (b.action === "check") return await check();
+    const me = await whoami(req);
+    if (!me) return fail("다시 로그인해 주세요.", 401);
+    if (b.action === "analyze") return await analyze(me, b);
+    if (b.action === "link") return await link(me, b);
+    if (b.action === "list") return await list(me);
+    if (b.action === "get") return await get(me, b);
+    return fail("알 수 없는 요청이에요.");
+  } catch (e) { console.error(e); return fail("서버에 문제가 생겼어요. 잠시 후 다시 해 주세요.", 500); }
+});

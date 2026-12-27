@@ -20,6 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
+<script src="assets/motion.js?v=1" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -59,7 +60,7 @@ body{font-family:'IBM Plex Sans KR','Noto Sans KR',sans-serif;background:var(--b
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
 .count-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,33,61,.55);color:#fff;font-family:'Jua',sans-serif;font-weight:400;font-size:96px;z-index:5}
 .rec-badge{position:absolute;top:10px;left:10px;background:rgba(239,68,68,.92);color:#fff;font-size:12px;font-weight:700;padding:5px 10px 5px 8px;border-radius:20px;display:flex;align-items:center;gap:6px;z-index:5}
-.toast-corner{position:fixed;right:14px;bottom:calc(var(--navh) + 28px + env(safe-area-inset-bottom));background:var(--navy);color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:12px;box-shadow:0 8px 24px rgba(20,33,61,.35);z-index:80;display:flex;align-items:center;gap:8px;max-width:78vw;transition:opacity .25s, transform .25s;opacity:0;transform:translateY(8px);pointer-events:none}
+.toast-corner{position:fixed;right:14px;bottom:calc(var(--navh) + 28px + env(safe-area-inset-bottom));background:var(--navy);color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:12px;box-shadow:0 8px 24px rgba(20,33,61,.35);z-index:190;display:flex;align-items:center;gap:8px;max-width:78vw;transition:opacity .25s, transform .25s;opacity:0;transform:translateY(8px);pointer-events:none}
 .toast-corner.show{opacity:1;transform:translateY(0)}
 .score-badge{font-family:'Jua',sans-serif;font-weight:400;font-size:15px;padding:3px 11px;border-radius:20px;background:var(--navy);color:#fff}
 .mirrored{transform:scaleX(-1)}
@@ -231,6 +232,10 @@ header .hlogo{width:36px;height:36px;flex:none}
         <button id="btnRetake" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-rotate-left mr-1"></i>다시 촬영</button>
         <button id="btnAnalyze" class="btn btn-primary btn-ai py-3 text-[12.5px]"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>AI 피드백</button>
         <button id="btnSaveLibraryPersonal" class="btn btn-ghost py-3 text-[12.5px] font-bold"><i class="fa-solid fa-box-archive mr-1"></i>영상 저장</button>
+      </div>
+      <div id="motionRow" style="display:none">
+        <button id="btnMotion" class="btn btn-primary w-full py-3.5 text-[14.5px] mt-2.5"><i class="fa-solid fa-person-running mr-1.5"></i>움직임 정밀 분석 <span class="chip ml-1" style="background:var(--yellow);color:var(--navy);font-size:11px;padding:1px 8px">시험판</span></button>
+        <p class="text-[12px] mt-2 leading-relaxed" style="color:var(--text-dim)">뼈대선이 움직임을 따라가며 타이밍과 각도를 재고, 고칠 점 한 가지를 알려줘요. 하루 5번까지 할 수 있어요.</p>
       </div>
     </div>
 
@@ -594,6 +599,10 @@ function bindEvents() {
   document.getElementById("btnStopRecord").addEventListener("click", stopRecordingNow);
   document.getElementById("btnRetake").addEventListener("click", resetToCamera);
   document.getElementById("btnAnalyze").addEventListener("click", runAnalysis);
+  document.getElementById("btnMotion").addEventListener("click", runMotion);
+  // 정밀 분석 버튼은 [AI 피드백] 버튼 줄이 보일 때만 함께 보임
+  const pv = document.getElementById("previewButtons"), syncMotion = () => { document.getElementById("motionRow").style.display = pv.style.display === "none" ? "none" : "block"; };
+  new MutationObserver(syncMotion).observe(pv, { attributes: true, attributeFilter: ["style"] }); syncMotion();
   document.getElementById("btnRefreshHistory").addEventListener("click", loadHistory);
   document.getElementById("btnExportPdf").addEventListener("click", () => {
     const rows = historyRows.filter(matchesFilter);
@@ -1260,6 +1269,27 @@ async function runAnalysis() {
   }
 }
 
+/* ===================== 움직임 정밀 분석 (assets/motion.js, 서버 sv-motion) ===================== */
+function runMotion() {
+  if (!recordedBlob) return;
+  if (!session) { openLoginSheet(); return; }
+  if (!selectedMotion) { alert("먼저 어떤 동작인지 선택해주세요."); return; }
+  if (!window.SvMotion) { showToast("⚠️ 화면을 새로고침한 뒤 다시 해 주세요"); return; }
+  document.getElementById("previewVideo").pause();
+  const blob = recordedBlob, mime = recordedMime;
+  SvMotion.open({ blob, motion: selectedMotion, onResult: (r, frames) => {
+    const f = r.feedback, data = { score: null, good_points: f.good_points, improve_points: f.improve_points, practice_tips: f.practice_tips, comment: f.comment, ai_model: "정밀 " + f.ai_model, motion_id: r.id };
+    SvMotion.saving = true;
+    const done = () => { SvMotion.saving = false; };
+    (claimMode ? saveClaimedRecord(data, frames) : saveRecordInBackground(data, frames, blob, mime)).finally(done);
+  } });
+}
+async function linkMotion(analysis, recordId) {
+  if (!analysis.motion_id) return;
+  const d = await SvMotion.api("link", { id: analysis.motion_id, record_id: recordId });
+  if (!d.ok) console.warn("정밀 분석 연결 실패", d.message);
+}
+
 function renderResult(data) {
   document.getElementById("resultScore").textContent = data.score ?? "-";
   const goodEl = document.getElementById("goodList");
@@ -1302,6 +1332,7 @@ async function saveRecordInBackground(analysis, frames, blob, mimeType) {
     const rows = await insertRes.json();
     if (!insertRes.ok) throw new Error(rows.message || "DB 저장 실패");
     recordId = rows[0].id;
+    await linkMotion(analysis, recordId);
   } catch (e) {
     showToast("⚠️ 기록 저장 실패: " + e.message);
     return;
@@ -1355,6 +1386,7 @@ async function saveClaimedRecord(analysis, frames) {
     const rows = await insertRes.json();
     if (!insertRes.ok) throw new Error(rows.message || "DB 저장 실패");
     const recordId = rows[0].id;
+    await linkMotion(analysis, recordId);
 
     if (info.source === "library") {
       await fetch(EDGE_URL + "?action=mark_library_used", {
@@ -2033,7 +2065,7 @@ async function downloadRecord(r) {
     summary += `================================\n\n`;
     summary += `날짜: ${new Date(r.created_at).toLocaleString("ko-KR")}\n`;
     summary += `동작: ${m.label}\n`;
-    summary += `AI 종합 점수: ${r.score ?? "-"}점\n\n`;
+    summary += r.score == null ? "움직임 정밀 분석\n\n" : `AI 종합 점수: ${r.score}점\n\n`;
     summary += `[잘한 점]\n` + (r.good_points || []).map(t => "- " + t).join("\n") + `\n\n`;
     summary += `[개선할 점]\n` + (r.improve_points || []).map(t => "- " + t).join("\n") + `\n\n`;
     summary += `[이렇게 연습해보세요]\n` + (r.practice_tips || []).map(t => "- " + t).join("\n") + `\n\n`;
@@ -2085,7 +2117,7 @@ function buildPdfContainer(records, title) {
       <div style="${idx === 0 ? "" : "border-top:2px solid #E2E7EF;margin-top:22px;padding-top:22px;"}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <div style="font-size:17px;font-weight:800">${escHtml(m.label)} · ${escHtml(dateStr)}</div>
-          <div style="font-size:15px;font-weight:800;background:#0B2A5E;color:#fff;padding:4px 14px;border-radius:16px">${r.score ?? "-"}점</div>
+          <div style="font-size:15px;font-weight:800;background:#0B2A5E;color:#fff;padding:4px 14px;border-radius:16px">${r.score == null ? "정밀 분석" : r.score + "점"}</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${frameImgs}</div>
         <div style="background:#E4F7F3;border-radius:10px;padding:12px 14px;margin-bottom:8px">
@@ -2176,7 +2208,7 @@ function buildRecordCard(r) {
         <span class="chip" style="background:var(--coral-l);color:var(--coral-d)">${m.em} ${m.label}</span>
         <span class="text-[11.5px]" style="color:var(--text-dim)">${dateStr}</span>
       </div>
-      <div class="score-badge">${r.score ?? "-"}점</div>
+      ${r.score == null && String(r.ai_model || "").startsWith("정밀") ? '<span class="chip" style="background:var(--navy);color:#fff"><i class="fa-solid fa-person-running mr-1"></i>정밀 분석</span>' : `<div class="score-badge">${r.score ?? "-"}점</div>`}
     </div>
 
     <div class="flex gap-2 overflow-x-auto pb-1 mb-2.5" data-role="frames">${frameHtml}</div>
@@ -2195,6 +2227,7 @@ function buildRecordCard(r) {
     </div>
 
     ${videoHtml}
+    ${r.video_status === "done" && String(r.ai_model || "").startsWith("정밀") ? '<button class="btn btn-primary w-full py-3 text-[13.5px] mt-3" data-role="motion"><i class="fa-solid fa-person-running mr-1.5"></i>뼈대선으로 다시 보기</button>' : ""}
 
     <div class="mt-3">
       <label class="text-[11.5px] font-bold" style="color:var(--text-dim)"><i class="fa-solid fa-chalkboard-user mr-1"></i>강사 피드백</label>
@@ -2216,6 +2249,10 @@ function buildRecordCard(r) {
     </div>
   `;
 
+  wrap.querySelector('[data-role="motion"]')?.addEventListener("click", () => SvMotion.replay(r.id, async () => {
+    const res = await fetch(EDGE_URL + "?action=stream&filename=" + encodeURIComponent(r.video_filename));
+    if (!res.ok) throw new Error("영상 받기 실패"); return await res.blob();
+  }));
   wrap.querySelectorAll('img[data-full]').forEach(img => {
     img.addEventListener("click", () => {
       document.getElementById("imgModalImg").src = img.dataset.full;

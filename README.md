@@ -12,6 +12,7 @@
 | 에프터서비스 | `/index.html#aftercare` | 연수 후 개인 연습 지원 신청: 참여 여부, 연습 파트, 하고 싶은 말 (후기 작성 뒤에도 안내) |
 | 연수 사전 설문 | `/index.html#survey` | ① 선택연습 희망 파트(리시브/수비/공격/세터) + 자유 의견 ② 시스템훈련 희망 포지션(9칸 코트) |
 | AI 동작 분석 | `/ai.html` | 기존 AI 동작 분석 앱 (촬영 → AI 피드백, 성장 기록, 영상 주고받기) |
+| 움직임 정밀 분석(시험판) | `/ai.html` 촬영 뒤 버튼 | 뼈대선이 움직임을 따라가며 타이밍·각도를 재고(기기에서 계산, 비용 없음), 핵심 순간 사진 최대 6장과 숫자로 AI가 고칠 점 한 가지를 알려줌. 연수생 하루 5번, 강사 30번. 기기 확인 페이지는 `/motion-check.html` |
 | 배구일기 | `/index.html#diary` | 공격·수비·세트 자기 점수(10점) + 일기 → AI 코치 격려·피드백, 점수 변화 그래프, AI 성장 기록 가져오기, **배구공 모으기**(연수일마다 점수 3개 → 반 개, 일기 10자 이상까지 → 한 개) |
 | 영상 자료실 | `/index.html#videos` | 유튜브 일부공개 영상을 링크 유출 없이 보기 (이름 워터마크, 열람 기록) |
 | 연수 후기 | `/index.html#review` | 별점·한 줄·후기, 홍보 활용 동의와 이름 표시 방식 선택 |
@@ -27,10 +28,12 @@ drill.html      훈련 프로그램 만들기·보기 (관리자 화면 탭 안�
 admin.html      강사 관리자
 config.js       서버 주소 설정 (여기만 바꾸면 됨)
 assets/         로고(logo.png), 홈 화면 아이콘(icon-180.png), 팀 나누기·포지션 배정 알고리즘(lineup.js),
-                훈련 프로그램 그리기·재생·미리보기 창(drill.js)
+                훈련 프로그램 그리기·재생·미리보기 창(drill.js), 움직임 정밀 분석(motion.js)
+motion-check.html  정밀 분석이 내 기기에서 되는지 확인
 supabase/
   functions/sv-api/index.ts         통합 API (Supabase Edge Function)
   functions/sv-drill/index.ts       훈련 프로그램 저장·삭제 (sv-api와 같은 로그인 토큰, 강사만)
+  functions/sv-motion/index.ts      움직임 정밀 분석 AI 피드백 (하루 횟수는 맨 위 DAILY, DAILY_I)
   migrations/001_sv_integrated.sql  통합 앱용 테이블
   migrations/002_notices_diary_review.sql  공지사항·배구일기·연수 후기
   migrations/003_daily_lineup_aftercare.sql 연수 일정·파트 투표·희망 포지션·배정·에프터서비스
@@ -40,8 +43,18 @@ supabase/
   migrations/007_review_per_batch.sql   연수 후기를 기수별로 따로 저장
   migrations/008_drills.sql         훈련 프로그램(vball_drills)과 공개 읽기 함수
   migrations/009_part_setter.sql        선택 파트 이름 세트 → 세터
+  migrations/010_motion.sql         움직임 정밀 분석 기록(sv_motion)과 하루 사용 횟수(sv_motion_usage)
 manifest.webmanifest  홈 화면에 추가할 때 앱 이름·아이콘
 ```
+
+### 움직임 정밀 분석 (`assets/motion.js`, `sv-motion`)
+
+- 순서: 때리는 순간 고르기 → 분석할 사람 누르기 → 관절 따라가기 → 핵심 순간 확인(토스·공 위치는 직접 표시) → AI 피드백 → 배구일기
+- 관절 찾기는 구글 MediaPipe Pose Landmarker를 씁니다. 도구와 모델은 처음 한 번 내려받습니다.
+- AI 피드백은 강사 피드백과 별개입니다. 점프가 빨랐는지 늦었는지 같은 판정은 서버가 숫자로 정하고, AI는 그 판정을 글로 풀어 씁니다.
+- 결과는 성장 기록(`vball_records`, 점수 없음, `ai_model`이 "정밀"로 시작)에도 저장되어 배구일기에서 그대로 가져올 수 있습니다.
+- 다른 사람과 겹치면 뼈대선이 옮겨 갈 수 있습니다. 확인 화면의 **뼈대선이 다른 사람을 따라갔어요**로 다시 짚어 고칩니다.
+- `motion.js`를 고치면 `ai.html`과 `motion-check.html`의 `motion.js?v=` 숫자도 올립니다.
 
 ### 팀 나누기 · 포지션 배정 규칙 (`assets/lineup.js`)
 
@@ -112,6 +125,7 @@ manifest.webmanifest  홈 화면에 추가할 때 앱 이름·아이콘
 supabase link --project-ref pqjuvuflinnrpemqcafl
 supabase functions deploy sv-api --no-verify-jwt
 supabase functions deploy sv-drill --no-verify-jwt
+supabase functions deploy sv-motion --no-verify-jwt
 ```
 
 선택: 토큰 서명 키를 따로 두려면 `supabase secrets set SV_TOKEN_SECRET=<긴 랜덤 문자열>` (없으면 서비스 키로 서명)
