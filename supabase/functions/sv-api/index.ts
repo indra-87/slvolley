@@ -4,6 +4,7 @@
 // - 희망 조사 / 영상 자료실 ON/OFF: sv_features
 // 모든 요청: POST { action, ... }  /  인증: Authorization: Bearer <token>
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { ADMIN_PASSWORD, geminiKey, SECRET, SERVICE_KEY } from "./env.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -14,10 +15,7 @@ const json = (d: unknown, s = 200) =>
   new Response(JSON.stringify(d), { status: s, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
 const fail = (message: string, s = 400) => json({ ok: false, message }, s);
 
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, SERVICE_KEY, { auth: { persistSession: false } });
-const SECRET = Deno.env.get("SV_TOKEN_SECRET") || SERVICE_KEY;
-const ADMIN_PASSWORD = Deno.env.get("ADMIN_PASSWORD") || "";
 
 const INSTRUCTOR = "강사";
 const USER_HOURS = 24 * 60, ADMIN_HOURS = 6, MAX_FAIL = 5, LOCK_MIN = 10;
@@ -391,7 +389,7 @@ async function noticeSave(b: any, author: string) {
 /* ---------------- Gemini ---------------- */
 const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
 async function gemini(prompt: string) {
-  const key = Deno.env.get("GEMINI_API_KEY");
+  const key = geminiKey();
   if (!key) throw new Error("AI 키가 설정되어 있지 않아요.");
   let last: unknown = null;
   for (const model of GEMINI_MODELS) {
