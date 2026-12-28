@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-ver="18">
+<html lang="ko" data-ver="19">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
@@ -20,7 +20,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="config.js"></script>
-<script src="assets/ball.js?v=18" defer></script><script src="assets/motion.js?v=18" defer></script>
+<script src="assets/ball.js?v=19" defer></script><script src="assets/motion.js?v=19" defer></script>
 <style>
 :root{
   --navy:#0B2A5E; --navy-2:#123671; --navy-3:#1E3D7A;
@@ -66,6 +66,8 @@ body{font-family:'IBM Plex Sans KR','Noto Sans KR',sans-serif;background:var(--b
 .toast-corner{position:fixed;right:14px;bottom:calc(var(--navh) + 28px + env(safe-area-inset-bottom));background:var(--navy);color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:12px;box-shadow:0 8px 24px rgba(20,33,61,.35);z-index:190;display:flex;align-items:center;gap:8px;max-width:78vw;transition:opacity .25s, transform .25s;opacity:0;transform:translateY(8px);pointer-events:none}
 .toast-corner.show{opacity:1;transform:translateY(0)}
 .score-badge{font-family:'Jua',sans-serif;font-weight:400;font-size:15px;padding:3px 11px;border-radius:20px;background:var(--navy);color:#fff}
+.stars{color:#F8BE34;letter-spacing:1px;font-family:sans-serif;font-size:16px;line-height:1.3}.stars i{color:rgba(255,255,255,.28);font-style:normal}
+.guide{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;padding:0 12px}.guide summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--navy)}.guide summary::-webkit-details-marker{display:none}.guide summary i:last-child{margin-left:auto;transition:transform .2s}.guide[open] summary i:last-child{transform:rotate(180deg)}.guide ul{margin:0 0 12px;padding-left:18px;font-size:13px;line-height:1.75;list-style:disc}
 .mirrored{transform:scaleX(-1)}
 .frame-thumb{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1.5px solid var(--line);flex-shrink:0}
 .chip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:20px}
@@ -204,6 +206,12 @@ header .hlogo{width:36px;height:36px;flex:none}
         </div>
       </div>
 
+      <details class="guide"><summary><i class="fa-solid fa-lightbulb" style="color:#F8BE34"></i>이렇게 찍으면 더 정확해요<i class="fa-solid fa-chevron-down"></i></summary><ul>
+        <li><b>화질</b>: 휴대폰 기본 카메라의 <b>FHD(1080p) 60프레임</b>. 없으면 FHD 30프레임도 괜찮아요. 슬로모션은 시간이 다르게 재져서 쓰지 마세요.</li>
+        <li><b>위치</b>: 옆에서, 휴대폰을 삼각대나 의자에 <b>고정</b>하고 가로로 찍어요. 허리 높이가 좋아요.</li>
+        <li><b>크기</b>: 뛰었을 때 손끝부터 발끝까지 나오고, 사람이 화면 높이의 절반쯤 되게 해요. 토스한 공이 올라갈 자리도 위에 남겨 주세요.</li>
+        <li><b>장소</b>: 밝은 곳에서, 다른 사람이 앞을 지나가지 않게 해요. 배경과 다른 색 옷이면 더 좋아요.</li>
+        <li><b>길이</b>: 한 동작만 5~10초. 뛰기 2초 전부터 착지 1초 뒤까지 담아 주세요.</li></ul></details>
       <div class="relative rounded-[14px] overflow-hidden bg-black" style="aspect-ratio:3/4">
         <video id="liveVideo" autoplay playsinline muted class="w-full h-full object-cover" style="display:none"></video>
         <video id="previewVideo" playsinline controls class="w-full h-full object-cover" style="display:none"></video>
@@ -251,7 +259,7 @@ header .hlogo{width:36px;height:36px;flex:none}
     <div id="resultCard" class="card p-4 mb-6" style="display:none">
       <div class="flex items-center justify-between mb-3">
         <div class="text-[14px] font-extrabold">AI 분석 결과</div>
-        <div class="score-badge"><span id="resultScore">-</span>점</div>
+        <div class="score-badge" id="resultScore"></div>
       </div>
       <div id="loadingBox" class="flex flex-col items-center gap-2.5 py-8" style="display:none">
         <div class="spinner"></div>
@@ -791,7 +799,7 @@ function renderMotionGrid() {
 async function startCamera() {
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: currentFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: currentFacing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
       audio: true
     });
   } catch (e) {
@@ -816,7 +824,7 @@ async function switchCamera() {
   }
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: currentFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: currentFacing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
       audio: true
     });
   } catch (e) {
@@ -888,7 +896,7 @@ function startRecording() {
   recordedChunks = [];
   recordedMime = pickMimeType() || "video/webm";
   try {
-    mediaRecorder = new MediaRecorder(mediaStream, recordedMime ? { mimeType: recordedMime } : undefined);
+    mediaRecorder = new MediaRecorder(mediaStream, { ...(recordedMime ? { mimeType: recordedMime } : {}), videoBitsPerSecond: 8e6 });
   } catch (e) {
     alert("이 브라우저에서는 동영상 녹화를 지원하지 않습니다.");
     resetToCamera();
@@ -993,7 +1001,7 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 async function startCameraCap() {
   try {
     capMediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: capCurrentFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: capCurrentFacing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
       audio: true
     });
   } catch (e) {
@@ -1018,7 +1026,7 @@ async function switchCameraCap() {
   }
   try {
     capMediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: capCurrentFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: capCurrentFacing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
       audio: true
     });
   } catch (e) {
@@ -1070,7 +1078,7 @@ function startRecordingCap() {
   capRecordedChunks = [];
   capRecordedMime = pickMimeType() || "video/webm";
   try {
-    capMediaRecorder = new MediaRecorder(capMediaStream, capRecordedMime ? { mimeType: capRecordedMime } : undefined);
+    capMediaRecorder = new MediaRecorder(capMediaStream, { ...(capRecordedMime ? { mimeType: capRecordedMime } : {}), videoBitsPerSecond: 8e6 });
   } catch (e) {
     alert("이 브라우저에서는 동영상 녹화를 지원하지 않습니다.");
     resetToCameraCap();
@@ -1341,8 +1349,12 @@ async function linkMotion(analysis, recordId) {
   SvMotion.remember(recordId); // 다시 볼 때 바로 열리게 장면을 이 기기에 둠
 }
 
+// 간단분석 별점: 1~5개를 20~100으로 저장함. 예전에 100점 만점으로 받은 기록도 가까운 별로 보여 줌
+const starsOf = s => s == null ? 0 : Math.max(1, Math.min(5, Math.round(s / 20)));
+const starText = s => "★".repeat(starsOf(s)) + "☆".repeat(5 - starsOf(s));
+const starHtml = s => s == null ? "" : `<span class="stars" role="img" aria-label="별 5개 중 ${starsOf(s)}개">${"★".repeat(starsOf(s))}<i>${"★".repeat(5 - starsOf(s))}</i></span>`;
 function renderResult(data) {
-  document.getElementById("resultScore").textContent = data.score ?? "-";
+  const sb = document.getElementById("resultScore"); sb.innerHTML = starHtml(data.score); sb.style.display = data.score == null ? "none" : "";
   const goodEl = document.getElementById("goodList");
   const impEl = document.getElementById("improveList");
   const pracEl = document.getElementById("practiceList");
@@ -2116,7 +2128,7 @@ async function downloadRecord(r) {
     summary += `================================\n\n`;
     summary += `날짜: ${new Date(r.created_at).toLocaleString("ko-KR")}\n`;
     summary += `동작: ${m.label}\n`;
-    summary += r.score == null ? "움직임 정밀 분석\n\n" : `AI 종합 점수: ${r.score}점\n\n`;
+    summary += r.score == null ? "움직임 정밀 분석\n\n" : `AI 별점: ${starText(r.score)} (5개 중 ${starsOf(r.score)}개)\n\n`;
     summary += `[잘한 점]\n` + (r.good_points || []).map(t => "- " + t).join("\n") + `\n\n`;
     summary += `[개선할 점]\n` + (r.improve_points || []).map(t => "- " + t).join("\n") + `\n\n`;
     summary += `[이렇게 연습해보세요]\n` + (r.practice_tips || []).map(t => "- " + t).join("\n") + `\n\n`;
@@ -2175,7 +2187,7 @@ function buildPdfContainer(records, title) {
       <div style="${idx === 0 ? "" : "border-top:2px solid #E2E7EF;margin-top:22px;padding-top:22px;"}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <div style="font-size:17px;font-weight:800">${escHtml(m.label)} · ${escHtml(dateStr)}</div>
-          <div style="font-size:15px;font-weight:800;background:#0B2A5E;color:#fff;padding:4px 14px;border-radius:16px">${r.score == null ? "정밀 분석" : r.score + "점"}</div>
+          <div style="font-size:15px;font-weight:800;background:#0B2A5E;color:#fff;padding:4px 14px;border-radius:16px">${r.score == null ? "정밀 분석" : starText(r.score)}</div>
         </div>
         ${parts(r)}
         <div style="font-size:13px;line-height:1.7;margin-bottom:6px"><b>AI 종합 코멘트</b><br/>${escHtml(r.ai_comment || "(없음)")}</div>
@@ -2318,7 +2330,7 @@ function buildRecordCard(r) {
         <span class="chip" style="background:var(--coral-l);color:var(--coral-d)">${m.em} ${m.label}</span>
         <span class="text-[11.5px]" style="color:var(--text-dim)">${dateStr}</span>
       </div>
-      ${r.score == null && String(r.ai_model || "").startsWith("정밀") ? '<span class="chip" style="background:var(--navy);color:#fff"><i class="fa-solid fa-person-running mr-1"></i>정밀 분석</span>' : `<div class="score-badge">${r.score ?? "-"}점</div>`}
+      ${r.score == null && String(r.ai_model || "").startsWith("정밀") ? '<span class="chip" style="background:var(--navy);color:#fff"><i class="fa-solid fa-person-running mr-1"></i>정밀 분석</span>' : (r.score == null ? "" : `<div class="score-badge">${starHtml(r.score)}</div>`)}
     </div>
 
     <div class="flex gap-2 overflow-x-auto pb-1 mb-2.5" data-role="frames">${thumbs(r.frames)}</div>

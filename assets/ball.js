@@ -18,6 +18,9 @@
     if (!cv) { cv = document.createElement('canvas'); cv.width = W; cv.height = H; cx = cv.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high'; }
     cx.fillStyle = `rgb(${PAD},${PAD},${PAD})`; cx.fillRect(0, 0, W, H); cx.drawImage(src, ...place(asp)); const d = cx.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; return g;
   }
+  function grayPart(src, x, y, w) { // 그림의 한 부분(가로 w, 16:9)만 크게. 밖으로 나간 곳은 회색
+    if (!cv) gray(src, 1); cx.fillStyle = `rgb(${PAD},${PAD},${PAD})`; cx.fillRect(0, 0, W, H); const k = W / w; cx.drawImage(src, -x * k, -y * k, src.width * k, src.height * k); const d = cx.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; return g;
+  }
   const half = g => { const o = new Uint8Array(W * H).fill(PAD); for (let r = 0; r < H / 2; r++) for (let c = 0; c < W / 2; c++) { const i = r * 2 * W + c * 2; o[(r + H / 4) * W + c + W / 4] = (g[i] + g[i + 1] + g[i + W] + g[i + W + 1]) >> 2; } return o; };
   // 흑백 장면 여러 장 → 장면마다 공 후보 [점수, x(0~1), y(0~1)]. 가까이 찍어 공이 크면 못 알아보므로 절반 크기로도 한 번 더 찾음
   async function find(frames, asp, onp, alive = () => true) {
@@ -177,6 +180,22 @@
     const cut = chain.slice(1).map((q, i) => meet(chain[i], q)?.t ?? (chain[i].b + q.a) / 2);
     return { hit, chain, cut, at: t => { if (hit && !hit.to && t > hit.t + 0.03) return null; const i = cut.findIndex(c => t < c), k = i < 0 ? chain.length - 1 : i, r = chain[k], lo = k ? cut[k - 1] : r.a - 0.02, hi = k < cut.length ? cut[k] : r.b + 0.02; if (t < lo || t > hi) return null; return [...r.f.at(t), r.P.some(p => Math.abs(p.t - t) < 0.04) ? 1 : 0]; } };
   }
-  const api = { camera, camGray, camSize, load, gray, find, arcs, contacts, hits, choose, W, H };
+  /* 맞은 뒤의 공. 빠르고 흐려 몇 장면에만 잡히므로, 맞은 곳에서 곧게 뻗어 나가는 점들만 찾음.
+     Q: [{ t, s, x, y }] (맞은 뒤 후보들), c: choose 결과, g: 떨어지는 빠르기, step: 장면 사이. 찾으면 c에 이어 붙이고 true */
+  function after(c, Q, g, step, motion) {
+    const h = c?.hit; if (!h || h.to) return false; const tall = g / 5.8, sp = v => Math.hypot(v[0], v[1]), over = motion === 'spike' || motion === 'serve', inS = sp(h.u), N = Q.filter(q => q.t > h.t - step * 1.2 && q.t < h.t + 0.5);
+    let best = null; for (const a of N) for (const b of N) { const d = b.t - a.t; if (d < step * 0.7 || d > 0.14 || a.t > h.t + 0.12) continue;
+      const v0 = [(b.x - a.x) / d, (b.y - a.y) / d - g * d / 2], back = h.t - a.t, at = t => { const u = t - a.t; return [a.x + v0[0] * u, a.y + v0[1] * u + g * u * u / 2]; }, s0 = sp(v0);
+      if (s0 > tall * 22 || s0 < (over ? Math.max(tall * 3.2, inS * 1.15) : tall * 0.8)) continue; if (over ? v0[1] < -0.25 * s0 : v0[1] > -tall * 0.5) continue;
+      // 맞은 때가 한 장면쯤 어긋날 수 있어, 그 앞뒤에서 맞은 곳을 지나는지 봄
+      let miss = 1e9; for (let t = h.t - step * 1.3; t <= h.t + step * 1.3; t += step / 6) { const q = at(t); miss = Math.min(miss, Math.hypot(q[0] - h.x, q[1] - h.y)); } if (miss > tall * 0.16) continue;
+      const tol = tall * 0.045 + s0 * 0.004, by = new Map(); for (const q of N) { if (q.t < a.t - 1e-6) continue; const p = at(q.t), e = Math.hypot(p[0] - q.x, p[1] - q.y) / (tol * (1 + (q.t - a.t) * 2)); if (e < 1) { const w = 0.35 + q.s - e * 0.3, k = Math.round(q.t / step * 2); if (!by.has(k) || by.get(k).w < w) by.set(k, { w, q }); } }
+      const P = [...by.values()].map(o => o.q).sort((x, y) => x.t - y.t); let n = 1; while (n < P.length && P[n].t - P[n - 1].t < step * 3.3) n++; const L = P.slice(0, n); if (L.length < 3) continue;
+      const score = [...by.values()].filter(o => L.includes(o.q)).reduce((s, o) => s + o.w, 0) - miss / tall * 2; if (score > 2.8 && (!best || score > best.score)) best = { score, P: L, v0, a };
+    }
+    if (!best) return false; const f = fit([{ t: h.t, x: h.x, y: h.y }, ...best.P.filter(p => p.t > h.t + step * 0.3)], g), r = { P: best.P, f, a: h.t, b: best.P[best.P.length - 1].t, score: best.score, size: 0, e: 0 };
+    h.to = r; h.v = f.vel(h.t); c.chain.push(r); c.cut.push(h.t); return true;
+  }
+  const api = { after, grayPart,  camera, camGray, camSize, load, gray, find, arcs, contacts, hits, choose, W, H };
   if (typeof module !== 'undefined') module.exports = api; else root.SvBall = api;
 })(typeof window !== 'undefined' ? window : globalThis);

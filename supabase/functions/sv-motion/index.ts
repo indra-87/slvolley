@@ -89,6 +89,11 @@ function describe(motion: string, m: Record<string, number>) {
 }
 
 /* ---------------- AI ---------------- */
+// AI가 가끔 한자나 다른 나라 글자를 섞거나 같은 글자를 되풀이함 → 알아보고 다시 받거나, 그 문장만 뺌
+const oddText = (s: string) => /[\p{L}]/u.test(s) && (/[^\p{Script=Hangul}\p{Script=Latin}\P{L}]/u.test(s) || /(\p{L}{1,6}?)\1{4,}/u.test(s) || /\uFFFD/.test(s));
+const anyOdd = (o: any): boolean => typeof o === "string" ? oddText(o) : !!o && typeof o === "object" && Object.values(o).some(anyOdd);
+const tidy = (o: any): any => typeof o === "string" ? (oddText(o) ? o.split(/(?<=[.!?])\s+/).filter((t) => !oddText(t)).join(" ") : o)
+  : Array.isArray(o) ? o.map(tidy).filter((v) => v !== "") : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, tidy(v)])) : o;
 const S = { type: "STRING" }, A = (min: number, max: number) => ({ type: "ARRAY", items: S, minItems: min, maxItems: max });
 const SCHEMA = {
   type: "OBJECT", required: ["level", "good_points", "focus", "next_points", "practice_tips", "comment", "moments"],
@@ -102,21 +107,25 @@ const SCHEMA = {
 async function gemini(parts: unknown[], schema: unknown = SCHEMA, good: (o: any) => boolean = (o) => !!o?.focus?.title) {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) throw new Error("AI 키가 설정되어 있지 않아요.");
-  let last = "";
+  let last = "", spare: any = null;
   for (const model of GEMINI_MODELS) for (let tries = 0; tries < 2; tries++) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, signal: AbortSignal.timeout(45000),
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 6000, responseMimeType: "application/json", responseSchema: schema } }),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.4 + tries * 0.2, maxOutputTokens: 6000, responseMimeType: "application/json", responseSchema: schema } }),
       });
       const d = await r.json();
       if (!r.ok) { last = `${model} ${r.status} ${d?.error?.message || ""}`; console.log(last); if (r.status === 429 || r.status >= 500) { await new Promise((q) => setTimeout(q, 1200)); continue; } break; }
       const t = (d?.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || "").join("");
       const o = JSON.parse(t.replace(/```json|```/g, "").trim());
-      if (good(o)) return { out: o, model, usage: d.usageMetadata };
+      if (good(o)) {
+        if (!anyOdd(o)) return { out: o, model, usage: d.usageMetadata };
+        console.log("이상한 글자가 섞여 다시 받음", model); const t2 = tidy(o); if (!spare && good(t2)) spare = { out: t2, model, usage: d.usageMetadata }; last = "이상한 글자"; if (spare && tries) return spare; continue;
+      }
       last = "빈 응답";
     } catch (e) { last = String(e); console.log(model, last); }
   }
+  if (spare) return spare;
   throw new Error(last);
 }
 
@@ -182,8 +191,8 @@ async function prefs(me: Me, b: any) {
 
 /* ---------------- 간단분석 (고르게 뽑은 사진 6장 → 글로만) ---------------- */
 const SIMPLE = {
-  type: "OBJECT", required: ["score", "good_points", "improve_points", "practice_tips", "comment"],
-  properties: { score: { type: "INTEGER" }, good_points: A(1, 2), improve_points: A(1, 2), practice_tips: A(1, 2), comment: S },
+  type: "OBJECT", required: ["stars", "good_points", "improve_points", "practice_tips", "comment"],
+  properties: { stars: { type: "INTEGER" }, good_points: A(1, 2), improve_points: A(1, 2), practice_tips: A(1, 2), comment: S },
 };
 async function simple(me: Me, b: any) {
   const mo = MOTION[b.motion];
@@ -197,9 +206,9 @@ async function simple(me: Me, b: any) {
   const prompt = `당신은 20년 경력의 배구 전문 코치입니다. 아래 이미지는 연수생이 "${mo.ko}" 동작을 하는 영상에서 처음부터 끝까지 시간 순서대로 고르게 뽑은 ${frames.length}장의 연속 사진입니다.
 사진을 시간 순서대로 보고 자세, 타이밍, 무게중심 이동, 팔과 손 동작을 평가하세요.
 - 시간을 말할 때는 "7~8초 구간에서"처럼 1초 단위로 여유 있게 말합니다. 여러 사진에 걸친 습관은 "전반적으로"처럼 말합니다. 사진 사이의 일은 추측하지 않습니다.
-- 보이는 것만 말하고, 쉬운 존댓말로 짧게 씁니다. 이모지는 쓰지 않습니다.
+- 보이는 것만 말하고, 쉬운 존댓말로 짧게 씁니다. 이모지는 쓰지 않습니다. 한글로만 쓰고 한자, 일본어, 중국어 글자를 섞지 않습니다.
 [쓸 내용]
-- score: 0~100 종합 점수
+- stars: 별 1~5개. 지금 동작이 이 연수 단계에서 얼마나 갖춰졌는지. 5=자세와 이어지는 흐름이 모두 안정됨, 4=기본이 잘 잡혔고 작은 것 하나만 다듬으면 됨, 3=기본 모양은 나오고 고칠 것이 한두 가지 뚜렷함, 2=중요한 자세가 아직 안 잡힘, 1=동작을 처음 배우는 단계. 보이는 모습 그대로 고르고 무조건 3이나 4를 주지 않습니다. 글에는 별 개수나 점수를 쓰지 않습니다
 - good_points: 잘한 점, 칭찬 위주로 각 한 문장
 - improve_points: 고칠 점, 어떤 문제가 보이는지만 각 한 문장
 - practice_tips: improve_points를 고치는 구체적인 연습 방법, 같은 순서로 각 한두 문장
@@ -212,8 +221,8 @@ async function simple(me: Me, b: any) {
     return fail("AI 코치가 지금 답하지 못했어요. 횟수는 줄지 않았어요. 잠시 후 다시 해 주세요.", 502);
   }
   await u.done!(); console.log("사용량(간단)", ai.model, JSON.stringify(ai.usage || {}));
-  const o = ai.out, list = (x: unknown) => (Array.isArray(x) ? x : []).slice(0, 2).map((v) => str(v, 400)).filter(Boolean), sc = Math.round(Number(o.score));
-  return json({ ok: true, score: sc >= 0 && sc <= 100 ? sc : null, good_points: list(o.good_points), improve_points: list(o.improve_points), practice_tips: list(o.practice_tips), comment: str(o.comment, 400), ai_model: ai.model, left: u.left });
+  const o = ai.out, list = (x: unknown) => (Array.isArray(x) ? x : []).slice(0, 2).map((v) => str(v, 400)).filter(Boolean), st = Math.round(Number(o.stars));
+  return json({ ok: true, score: st >= 1 && st <= 5 ? st * 20 : null, /* 별 1~5개를 20~100으로 저장 (예전 기록과 같은 자리) */ good_points: list(o.good_points), improve_points: list(o.improve_points), practice_tips: list(o.practice_tips), comment: str(o.comment, 400), ai_model: ai.model, left: u.left });
 }
 
 async function analyze(me: Me, b: any) {
@@ -246,7 +255,7 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
    타이밍은 오직 [잰 값]의 '점프 타이밍'으로만 평가합니다. 출발이 빨랐다, 늦었다, 미리 출발했다는 것 자체는 칭찬도 지적도 하지 않습니다. '점프 타이밍'이 없으면 good_points, focus, next_points, moments 어디에서도 타이밍이 좋다 나쁘다를 말하지 않습니다.
 3. 프로 선수 평균이나 표준 각도 같은 기준 수치를 지어내지 않습니다.
 4. 쉬운 존댓말(~해요, ~해 보세요)로 짧게 씁니다. 전문 용어와 영어를 피합니다. 의학적 조언은 하지 않습니다.
-5. 이모지를 쓰지 않습니다.
+5. 이모지를 쓰지 않습니다. 한글로만 쓰고 한자, 일본어, 중국어 글자를 섞지 않습니다.
 
 [쓸 내용]
 - level: 전체 느낌. good(좋아요) / more(조금 더) / practice(연습 필요)
@@ -272,7 +281,7 @@ ${facts.length ? facts.map((x) => "- " + x).join("\n") : "- 잰 값 없음 (사�
   const feedback = {
     level: ["good", "more", "practice"].includes(o.level) ? o.level : "more", good_points: list(o.good_points, 2), focus,
     improve_points: [`${focus.title.replace(/[.\s]+$/, "")}. ${focus.what}`, ...list(o.next_points, 2)], practice_tips: [focus.how, ...list(o.practice_tips, 2)], comment: str(o.comment, 400),
-    moments: (Array.isArray(o.moments) ? o.moments : []).filter((q: any) => named.some((f: any) => f.key === q?.key)).slice(0, 6).map((q: any) => ({ key: q.key, caption: str(q.caption, 80) })), ai_model: ai.model,
+    moments: (Array.isArray(o.moments) ? o.moments : []).filter((q: any) => named.some((f: any) => f.key === q?.key)).slice(0, 6).map((q: any) => ({ key: q.key, caption: str(q.caption, 80) })).filter((q: any) => q.caption), ai_model: ai.model,
   };
 
   const { data: past } = await db.from("sv_motion").select("metrics,toss_tag,created_at").eq("trainee_id", me.id).eq("motion", b.motion).neq("id", Number(b.redo) || 0).not("record_id", "is", null).order("created_at", { ascending: false }).limit(30); // redo: 같은 영상을 더 정확하게 다시 볼 때 앞 결과는 비교에서 뺌
@@ -308,7 +317,7 @@ async function get(me: Me, b: any) {
   const { data: r } = await db.from("sv_motion").select("*").eq("record_id", Number(b.record_id) || 0).eq("trainee_id", me.id).maybeSingle();
   if (!r) return fail("움직임 기록을 찾을 수 없어요.", 404);
   const { data: p } = await db.from("sv_motion").select("metrics").eq("trainee_id", me.id).eq("motion", r.motion).not("record_id", "is", null).lt("created_at", r.created_at).order("created_at", { ascending: false }).limit(1);
-  return json({ ok: true, data: { id: r.id, motion: r.motion, toss_tag: r.toss_tag, metrics: r.metrics, feedback: r.feedback, track: r.track, prev: p?.[0] ? { metrics: p[0].metrics } : null } });
+  return json({ ok: true, data: { id: r.id, motion: r.motion, toss_tag: r.toss_tag, metrics: r.metrics, feedback: tidy(r.feedback), track: r.track, prev: p?.[0] ? { metrics: p[0].metrics } : null } });
 }
 
 // AI 모델을 쓸 수 있는지 확인 (글을 만들지 않아 비용 없음)

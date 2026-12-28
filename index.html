@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-ver="18">
+<html lang="ko" data-ver="19">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1302,7 +1302,7 @@ function drawChart(p = '') {
 function mergeRec(rs) { rs.forEach(r => { if (!recCache.find(x => x.id === r.id)) recCache.push(r); }); }
 const recLine = r => `${new Date(r.created_at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })} · ${esc(r.motion)}`;
 function recHtml(r) {
-  return `<span class="sc"${r.score == null ? ' style="font-size:12px"' : ''}>${r.score ?? '정밀'}</span><span class="tx"><b>${recLine(r)}</b>
+  return `<span class="sc"${r.score == null ? ' style="font-size:12px"' : ''}>${r.score == null ? '정밀' : '★' + Math.max(1, Math.min(5, Math.round(r.score / 20)))}</span><span class="tx"><b>${recLine(r)}</b>
     ${(r.good_points || [])[0] ? `<span>👍 ${esc(r.good_points[0])}</span>` : ''}${(r.improve_points || [])[0] ? `<span>📈 ${esc(r.improve_points[0])}</span>` : ''}</span>`;
 }
 function drawRecSel() {

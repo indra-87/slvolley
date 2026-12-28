@@ -388,10 +388,15 @@ async function noticeSave(b: any, author: string) {
 
 /* ---------------- Gemini ---------------- */
 const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+// AI가 가끔 한자나 다른 나라 글자를 섞거나 같은 글자를 되풀이함 → 알아보고 다시 받거나, 그 문장만 뺌
+const oddText = (s: string) => /[\p{L}]/u.test(s) && (/[^\p{Script=Hangul}\p{Script=Latin}\P{L}]/u.test(s) || /(\p{L}{1,6}?)\1{4,}/u.test(s) || /\uFFFD/.test(s));
+const anyOdd = (o: any): boolean => typeof o === "string" ? oddText(o) : !!o && typeof o === "object" && Object.values(o).some(anyOdd);
+const tidy = (o: any): any => typeof o === "string" ? (oddText(o) ? o.split(/(?<=[.!?])\s+/).filter((t) => !oddText(t)).join(" ") : o)
+  : Array.isArray(o) ? o.map(tidy).filter((v) => v !== "") : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, tidy(v)])) : o;
 async function gemini(prompt: string) {
   const key = geminiKey();
   if (!key) throw new Error("AI 키가 설정되어 있지 않아요.");
-  let last: unknown = null;
+  let last: unknown = null, spare = "";
   for (const model of GEMINI_MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
@@ -401,10 +406,12 @@ async function gemini(prompt: string) {
       const d = await r.json();
       if (!r.ok) { last = new Error(d?.error?.message || r.statusText); continue; }
       const t = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (t) return t as string;
+      if (t && !oddText(t)) return t as string;
+      if (t) { spare ||= t; last = new Error("이상한 글자"); continue; }
       last = new Error("AI 응답이 비어 있어요.");
     } catch (e) { last = e; }
   }
+  if (spare) return spare;
   throw last instanceof Error ? last : new Error("AI 호출 실패");
 }
 
@@ -450,14 +457,15 @@ async function diaryFeedback(me: Trainee, b: any) {
     `당신은 초등·중등 교사 대상 배구 연수의 따뜻하고 전문적인 배구 코치입니다. 연수생(교사)이 오늘 연습 후 쓴 배구일기를 읽고 격려와 피드백을 해 주세요.\n\n` +
     `[오늘 날짜] ${e.date}\n[오늘 스스로 매긴 점수(10점 만점)] ${sc(e)}\n` +
     `[지난 기록] ${(prev || []).map((p: any) => `${p.date}: ${sc(p)}`).join(" · ") || "없음"}\n` +
-    (recs.length ? `[오늘 연결한 AI 동작 분석 기록]\n${recs.map((r: any) => `- ${r.motion} ${r.score ?? "-"}점 / 잘한 점: ${(r.good_points || []).join(", ")} / 개선할 점: ${(r.improve_points || []).join(", ")}`).join("\n")}\n` : "") +
+    (recs.length ? `[오늘 연결한 AI 동작 분석 기록]\n${recs.map((r: any) => `- ${r.motion}${r.score == null ? "" : ` 별 ${Math.max(1, Math.min(5, Math.round(r.score / 20)))}개(5개 만점)`} / 잘한 점: ${(r.good_points || []).join(", ")} / 개선할 점: ${(r.improve_points || []).join(", ")}`).join("\n")}\n` : "") +
     `[일기]\n${e.content}\n\n` +
-    `규칙: 일기에 적힌 내용과 점수 변화를 구체적으로 짚어 주세요. 일기에 없는 사실을 지어내지 마세요. 부드러운 존댓말로, 의학적·과도한 조언은 피하세요.\n` +
+    `규칙: 일기에 적힌 내용과 점수 변화를 구체적으로 짚어 주세요. 일기에 없는 사실을 지어내지 마세요. 부드러운 존댓말로, 의학적·과도한 조언은 피하세요. 한글로만 쓰고 한자나 다른 나라 글자를 섞지 마세요.\n` +
     `반드시 아래 JSON 형식으로만 답하세요.\n` +
     `{"cheer": "공감과 격려 2~3문장", "feedback": ["잘 안 된 부분에 대한 원인과 해결 팁 1 (한두 문장)", "팁 2"], "tomorrow": "다음 연습 때 해볼 한 가지 (한 문장)"}`;
   const raw = await gemini(prompt);
   let parsed: any;
   try { parsed = JSON.parse(raw.replace(/```json|```/g, "").trim()); } catch { parsed = { cheer: raw.slice(0, 800), feedback: [], tomorrow: "" }; }
+  parsed = tidy(parsed);
   const fb = JSON.stringify({ cheer: str(parsed.cheer, 800), feedback: (Array.isArray(parsed.feedback) ? parsed.feedback : []).slice(0, 4).map((x: unknown) => str(x, 400)), tomorrow: str(parsed.tomorrow, 300) });
   const { data } = await db.from("sv_diary").update({ ai_feedback: fb, ai_at: new Date().toISOString() }).eq("id", e.id).select().single();
   return json({ ok: true, entry: data });
