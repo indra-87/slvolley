@@ -43,6 +43,46 @@
     });
   }
 
+  /* ---------- 카메라 움직임 ----------
+     배경의 또렷한 점들이 다음 장면에서 어디로 갔는지 보고, 가장 많은 점이 함께 움직인 만큼을 카메라가 움직인 것으로 봄.
+     영상 위에 얹은 글자(카메라가 움직여도 제자리)는 따로 찾아 뺌. 결과: 장면마다 [x, y] = 첫 장면의 배경이 지금 얼마나 옮겨 가 보이는지 (긴 쪽 1) */
+  const CL = 480, camSize = asp => asp > 1 ? [Math.round(CL / asp), CL] : [CL, Math.round(CL * asp)];
+  let kv = null, kx = null;
+  function camGray(src, asp) { const [w, h] = camSize(asp); if (!kv) { kv = document.createElement('canvas'); kx = kv.getContext('2d', { willReadFrequently: true }); } if (kv.width !== w || kv.height !== h) { kv.width = w; kv.height = h; } kx.imageSmoothingQuality = 'high'; kx.drawImage(src, 0, 0, w, h); const d = kx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; return g; }
+  function camera(asp) {
+    const [w, h] = camSize(asp), w2 = w >> 1, h2 = h >> 1, C = 20, nx = Math.floor((w - 24) / C), ny = Math.floor((h - 24) / C), steps = []; let was = null, guess = [0, 0];
+    const down = g => { const o = new Uint8Array(w2 * h2); for (let r = 0; r < h2; r++) for (let c = 0; c < w2; c++) { const i = r * 2 * w + c * 2; o[r * w2 + c] = (g[i] + g[i + 1] + g[i + w] + g[i + w + 1]) >> 2; } return o; };
+    const sad = (A, B, W, x, y, u, v, R, cut) => { let s = 0; for (let r = -R; r <= R; r++) { let i = (y + r) * W + x - R, j = (v + r) * W + u - R; for (let c = -R; c <= R; c++) s += Math.abs(A[i++] - B[j++]); if (s > cut) return s; } return s; };
+    const corners = g => { const L = []; for (let cy = 0; cy < ny; cy++) for (let cx = 0; cx < nx; cx++) { // 칸마다 가로와 세로로 모두 또렷한 점 하나
+      let b = null; for (let y = 12 + cy * C; y < 12 + cy * C + C; y += 3) for (let x = 12 + cx * C; x < 12 + cx * C + C; x += 3) { let xx = 0, yy = 0, xy = 0; for (let r = -4; r <= 4; r += 2) for (let c = -4; c <= 4; c += 2) { const i = (y + r) * w + x + c, dx = g[i + 1] - g[i - 1], dy = g[i + w] - g[i - w]; xx += dx * dx; yy += dy * dy; xy += dx * dy; } const e = (xx + yy) / 2 - Math.sqrt(((xx - yy) / 2) ** 2 + xy * xy); if (!b || e > b.e) b = { e, x, y, k: cy * nx + cx }; }
+      if (b.e > 900) L.push(b); } return L; };
+    const vote = (D, tol = 0.9) => { let best = null; for (const a of D) { let n = 0, x = 0, y = 0; for (const b of D) if (Math.abs(a.u - b.u) < tol && Math.abs(a.v - b.v) < tol) { n++; x += b.u; y += b.v; } if (!best || n > best.n) best = { n, u: x / n, v: y / n }; } return best; };
+    return {
+      add(g) { // 장면을 차례로 넣음
+        const s = down(g); if (!was) { was = { g, s }; return; } const A = was, D = [];
+        for (const p of corners(A.g)) {
+          const x = p.x >> 1, y = p.y >> 1; let b = null, m2 = 1e9; const tryAt = (u, v) => { if (u < 4 || v < 4 || u > w2 - 5 || v > h2 - 5) return; const e = sad(A.s, s, w2, x, y, u, v, 3, b ? b.e : 1e9); if (!b || e < b.e) b = { e, u, v }; };
+          const gx = Math.round(guess[0] / 2), gy = Math.round(guess[1] / 2); for (const [ox, oy, R] of steps.length ? [[gx, gy, 5], [0, 0, 1]] : [[0, 0, 12]]) for (let r = -R; r <= R; r++) for (let c = -R; c <= R; c++) tryAt(x + ox + c, y + oy + r);
+          if (!b || b.e > 49 * 14) continue; const U = p.x + (b.u - x) * 2, V = p.y + (b.v - y) * 2, E = {}, at = (c, r) => { const u = U + c, v = V + r; if (u < 6 || v < 6 || u > w - 7 || v > h - 7) return 1e9; return E[c + ',' + r] ??= sad(A.g, g, w, p.x, p.y, u, v, 4, 1e9); };
+          let q = null; for (let r = -2; r <= 2; r++) for (let c = -2; c <= 2; c++) { const e = at(c, r); if (!q || e < q.e) q = { e, c, r }; } if (!q || q.e > 81 * 12) continue;
+          const sub = (l, m, r) => { const d = l + r - 2 * m; return d > 0 && l < 1e8 && r < 1e8 ? Math.max(-0.5, Math.min(0.5, (l - r) / 2 / d)) : 0; };
+          D.push({ k: p.k, x: p.x, y: p.y, u: U + q.c - p.x + sub(at(q.c - 1, q.r), q.e, at(q.c + 1, q.r)), v: V + q.r - p.y + sub(at(q.c, q.r - 1), q.e, at(q.c, q.r + 1)) });
+        }
+        steps.push(D); const mv = vote(D.filter(d => Math.hypot(d.u, d.v) > 0.6)), z = D.filter(d => Math.hypot(d.u, d.v) <= 0.6).length; guess = mv && mv.n >= Math.max(6, z * 0.35) ? [mv.u, mv.v] : [0, 0]; was = { g, s };
+      },
+      done() {
+        const still = new Map(), seen = new Map(); let moving = 0;
+        for (const D of steps) { // 화면 넓은 곳이 함께 움직인 장면에서 제자리에 남은 칸 = 얹은 글자
+          const M = vote(D.filter(d => Math.hypot(d.u, d.v) > 1)), z = D.filter(d => Math.hypot(d.u, d.v) <= 0.3); if (!M || M.n < Math.max(8, z.length * 0.35)) continue;
+          const I = D.filter(d => Math.abs(d.u - M.u) < 0.9 && Math.abs(d.v - M.v) < 0.9), X = I.map(d => d.x); if (Math.max(...X) - Math.min(...X) < w * 0.45) continue; moving++; z.forEach(d => still.set(d.k, (still.get(d.k) || 0) + 1)); D.forEach(d => seen.set(d.k, (seen.get(d.k) || 0) + 1));
+        }
+        const over = new Set(moving >= 5 ? [...still].filter(([k, n]) => n >= 4 && n > seen.get(k) * 0.6).map(q => q[0]) : []), O = [[0, 0]]; let x = 0, y = 0;
+        for (const D of steps) { const L = D.filter(d => !over.has(d.k)), M = vote(L); if (M && M.n >= Math.max(5, L.length * 0.2)) { x += Math.abs(M.u) < 0.06 ? 0 : M.u; y += Math.abs(M.v) < 0.06 ? 0 : M.v; } O.push([x / CL, y / CL]); }
+        return O;
+      },
+    };
+  }
+
   /* ---------- 후보 → 포물선 ---------- 좌표 단위: 화면의 긴 쪽이 1000 */
   const G0 = 1100; // 처음 어림하는 떨어지는 빠르기(긴 쪽 1000 기준). 점이 모이면 점에 맞춤
   function fit(P, G = G0) { // x는 일정한 빠르기(점이 많으면 조금 휘는 것 허용), y는 포물선. 점이 적으면 G0 쪽으로 붙잡음
@@ -122,13 +162,21 @@
     const K = contacts(A), gap = (x, y, t) => Math.min(...hand(t).map(h => Math.hypot(h[0] - x, h[1] - y))) / tall, lim = motion === 'block' ? 1.6 : 0.55, over = motion === 'spike' || motion === 'serve'; let hit = null, chain = null;
     // 맞기 전에 있을 수 없는 궤적은 버림. 스파이크·서브: 치기 직전 공이 손보다 한참 아래에 있을 수 없음, 토스·리시브: 아래에서 솟아오르던 공을 받을 수 없음
     const sane = (r, t) => { if (motion === 'block') return true; if (!over) return r.f.vel(t)[1] > -tall * 1.2; const q = Math.max(r.a, t - 0.15), y = r.f.at(q)[1]; return y < Math.min(...hand(t).map(h => h[1])) + tall * 0.25; };
-    for (const k of K) { const d = gap(k.x, k.y, k.t), w = Math.abs(k.t - tHit); if (d < lim && w < 0.35 && sane(k.from, k.t)) { const sp = v => Math.hypot(v[0], v[1]), s = d + w * 2 - Math.min(1, k.from.P.length / 14) * 0.3 - Math.min(2, k.from.size / tall) * 0.25 - (over ? (sp(k.v) > sp(k.u) * 1.4 ? 0.35 : 0) : k.v[1] < 0 ? 0.35 : 0); if (!hit || s < hit.s) hit = { ...k, s }; } }
-    if (hit) chain = [hit.from, hit.to];
+    const sp = v => Math.hypot(v[0], v[1]), sure = r => Math.min(1, r.score / 14) * 0.6 + Math.min(2, r.size / tall) * 0.12; // 길고 또렷한 궤적 뒤에 그 동작답게 튀어 나간 곳을 먼저
+    const soar = k => motion === 'spike' && k.v[1] < -0.25 * sp(k.v);
+    for (const k of K) { const d = gap(k.x, k.y, k.t), w = Math.abs(k.t - tHit); if (d < lim && w < 0.35 && sane(k.from, k.t) && !soar(k)) { // 스파이크한 공이 위로 솟지는 않음
+      const s = d + w * 2 - sure(k.from) - (over ? (sp(k.v) > sp(k.u) * 1.4 ? 0.3 : 0) : k.v[1] < 0 ? 0.35 : 0); if (!hit || s < hit.s) hit = { ...k, s }; } }
+    if (motion !== 'block') for (const r of A) { // 맞은 뒤의 공이 안 잡혔으면, 손 가까이에서 끊긴 또렷한 궤적의 끝
+      const t = r.b, q = r.f.at(t), u = r.f.vel(t), d = gap(q[0], q[1], t), w = Math.abs(t - tHit); if (r.P.length < 8 || r.score < 7 || u[1] < 60 || d > lim || w > 0.25 || !sane(r, t)) continue;
+      const s = d + w * 2 - sure(r) - 0.05; if (!hit || s < hit.s) { const e = w < 0.2 ? Math.min(t, tHit) : t, z = r.f.at(e); hit = { t: e, d: 0, x: z[0], y: z[1], from: r, to: null, u, v: null, s }; } // 맞은 뒤로는 그 길로 가지 않으므로 거기서 끝냄
+    }
+    if (hit) chain = hit.to ? [hit.from, hit.to] : [hit.from];
     else { let best = null; for (const r of A) if (r.a > tHit - 0.05 || sane(r, Math.min(r.b, tHit))) for (let t = Math.max(r.a, tHit - 0.35); t <= Math.min(r.b, tHit + 0.35); t += 0.03) { const q = r.f.at(t), s = gap(q[0], q[1], t) + Math.abs(t - tHit); if (s < lim + 0.25 && (!best || s < best.s)) best = { s, r }; } if (!best) return null; chain = [best.r]; }
-    for (let k = 0; k < 3; k++) { const p = K.filter(c => c.to === chain[0] && !chain.includes(c.from) && c.from.size > tall * 0.4 && c.v[1] < 0).sort((a, b) => b.from.score - a.from.score)[0]; if (p) chain.unshift(p.from); const n = K.filter(c => c.from === chain[chain.length - 1] && !chain.includes(c.to) && c.to.size > tall * 0.4).sort((a, b) => b.to.score - a.to.score)[0]; if (n) chain.push(n.to); }
+    const K2 = K.filter(c => c.t > c.from.b - 0.08 && c.t < c.to.a + 0.08); // 더 이을 때는 앞 궤적의 끝과 뒤 궤적의 처음이 맞닿은 곳만
+    for (let k = 0; k < 3; k++) { const p = K2.filter(c => c.to === chain[0] && !chain.includes(c.from) && c.from.size > tall * 0.4 && c.v[1] < 0).sort((a, b) => b.from.score - a.from.score)[0]; if (p) chain.unshift(p.from); const n = K2.filter(c => c.from === chain[chain.length - 1] && !chain.includes(c.to) && !(hit && c.from === hit.from && soar(c)) && c.to.size > tall * 0.4).sort((a, b) => b.to.score - a.to.score)[0]; if (n) chain.push(n.to); }
     const cut = chain.slice(1).map((q, i) => meet(chain[i], q)?.t ?? (chain[i].b + q.a) / 2);
-    return { hit, chain, cut, at: t => { const i = cut.findIndex(c => t < c), k = i < 0 ? chain.length - 1 : i, r = chain[k], lo = k ? cut[k - 1] : r.a - 0.02, hi = k < cut.length ? cut[k] : r.b + 0.02; if (t < lo || t > hi) return null; return [...r.f.at(t), r.P.some(p => Math.abs(p.t - t) < 0.04) ? 1 : 0]; } };
+    return { hit, chain, cut, at: t => { if (hit && !hit.to && t > hit.t + 0.03) return null; const i = cut.findIndex(c => t < c), k = i < 0 ? chain.length - 1 : i, r = chain[k], lo = k ? cut[k - 1] : r.a - 0.02, hi = k < cut.length ? cut[k] : r.b + 0.02; if (t < lo || t > hi) return null; return [...r.f.at(t), r.P.some(p => Math.abs(p.t - t) < 0.04) ? 1 : 0]; } };
   }
-  const api = { load, gray, find, arcs, contacts, hits, choose, W, H };
+  const api = { camera, camGray, camSize, load, gray, find, arcs, contacts, hits, choose, W, H };
   if (typeof module !== 'undefined') module.exports = api; else root.SvBall = api;
 })(typeof window !== 'undefined' ? window : globalThis);

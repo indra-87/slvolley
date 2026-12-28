@@ -109,14 +109,25 @@
   async function grab(v, times, onp, alive) {
     const k = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
-    const x = c.getContext('2d'), out = [];
+    const x = c.getContext('2d'), out = [], B = window.SvBall, asp = c.height / c.width, C = B?.camera(asp);
     for (let i = 0; i < times.length; i++) {
       if (!alive()) return null;
-      await seek(v, times[i]); x.drawImage(v, 0, 0, c.width, c.height);
+      await seek(v, times[i]); x.drawImage(v, 0, 0, c.width, c.height); C?.add(B.camGray(c, asp));
       out.push(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)));
       onp((i + 1) / times.length);
     }
-    return { blobs: out, w: c.width, h: c.height };
+    const S = { blobs: out, w: c.width, h: c.height }; if (C) S.cam = C.done(); return S;
+  }
+  /* 카메라가 따라 움직인 영상: shots.cam[i] = 첫 장면의 배경이 i번째 장면에서 옮겨 가 보이는 만큼 (긴 쪽 1). 사람과 공의 움직임은 이것을 빼고 봄 */
+  async function camOf(shots, onp, alive) { // 저장된 장면에서 다시 구하기
+    const B = window.SvBall, n = shots.blobs.length; if (shots.cam?.length === n || !B) return shots.cam; const asp = shots.h / shots.w, C = B.camera(asp);
+    for (let i = 0; i < n; i++) { if (alive && !alive()) return null; const img = await pic(shots, i); C.add(B.camGray(img, asp)); img.close?.(); if (i % 8 === 0) { onp?.(i / n); await tick(); } }
+    return shots.cam = C.done();
+  }
+  const offs = (cam, w, h) => { const L = Math.max(w, h); return i => cam?.[i] ? [cam[i][0] * L, cam[i][1] * L] : [0, 0]; };
+  const camPack = cam => cam?.some(o => Math.hypot(o[0], o[1]) > 0.004) ? cam.map(o => o.map(v => Math.round(v * 1e4) / 1e4)) : null; // 가만히 찍은 영상이면 저장하지 않음
+  function steady(T, i) { // 장면 i에서 본 화면으로 모두 옮겨, 카메라가 움직이지 않은 것처럼 만듦
+    if (!T.off) return T; const [a, b] = T.off(i); return { ...T, off: null, pts: T.pts.map((p, k) => { const [c, d] = T.off(k); return p.map(q => [q[0] + a - c, q[1] + b - d, q[2]]); }) };
   }
   const bmp = b => createImageBitmap(b);
   const pic = async (s, i) => { while (!s.blobs[i]) { if (s.dead) throw s.dead; await new Promise(r => (s.wait ??= []).push(r)); } return bmp(s.blobs[i]); }; // 아직 안 온 장면이면 기다림
@@ -181,21 +192,26 @@
   /* ---------- 사람 따라가기 ---------- */
   const work = document.createElement('canvas'); work.width = work.height = 448;
   const wx = work.getContext('2d', { willReadFrequently: true });
-  function detectIn(lm, img, cx, cy, side, given, only) { // only: 이 네모 밖은 가림(겹친 다른 사람 막기). // given: 저장된 뼈대에서 크기와 옷 색만 다시 구할 때
+  function detectIn(lm, img, cx, cy, side, given, only, hide) { // only: 이 네모 밖은 가림(겹친 다른 사람 막기). // given: 저장된 뼈대에서 크기와 옷 색만 다시 구할 때
     const W = work.width; wx.fillStyle = '#777'; wx.fillRect(0, 0, W, W);
     const x0 = cx - side / 2, y0 = cy - side / 2;
     if (only) { const k = W / side; wx.save(); wx.beginPath(); wx.rect((only.x - x0) * k, (only.y - y0) * k, only.w * k, only.h * k); wx.clip(); }
     wx.drawImage(img, x0, y0, side, side, 0, 0, W, W); if (only) wx.restore();
+    for (const o of hide || []) { // 앞을 가린 다른 사람을 몸 모양대로 지우고 봄
+      const k = W / side, P = j => [(o.pts[j][0] - x0) * k, (o.pts[j][1] - y0) * k], L = o.len * k; wx.save(); wx.strokeStyle = wx.fillStyle = '#777'; wx.lineCap = wx.lineJoin = 'round';
+      wx.beginPath(); [1, 2, 8, 7].forEach((j, i) => i ? wx.lineTo(...P(j)) : wx.moveTo(...P(j))); wx.closePath(); wx.lineWidth = L * 0.12; wx.fill(); wx.stroke(); wx.lineWidth = L * 0.13; for (const [a, b] of BONES) { wx.beginPath(); wx.moveTo(...P(a)); wx.lineTo(...P(b)); wx.stroke(); }
+      const s0 = mid(P(1), P(2)), h0 = P(0); wx.beginPath(); wx.arc(s0[0] * 0.25 + h0[0] * 0.75, h0[1] - L * 0.02, L * 0.15, 0, 7); wx.fill(); wx.restore();
+    }
     return (lm ? (lm.detect(work).landmarks || []).map(p => KEEP.map(i => [x0 + p[i].x * side, y0 + p[i].y * side, p[i].visibility ?? 1])) : [given]).map(pts => {
       const hip = mid(pts[7], pts[8]), sh = mid(pts[1], pts[2]);
       const ys = pts.map(q => q[1]), h = Math.max(...ys) - Math.min(...ys);
       const len = dist(sh, hip) + (dist(pts[7], pts[9]) + dist(pts[8], pts[10])) / 2 + (dist(pts[9], pts[11]) + dist(pts[10], pts[12])) / 2;
-      const col = (a, b, t) => { const px = clamp(Math.round((a[0] + (b[0] - a[0]) * t - x0) / side * W) - 3, 0, W - 7), py = clamp(Math.round((a[1] + (b[1] - a[1]) * t - y0) / side * W) - 3, 0, W - 7); const d = wx.getImageData(px, py, 7, 7).data; let r = 0, g = 0, bl = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; bl += d[i + 2]; } return [r / 49, g / 49, bl / 49]; };
-      const tone = [...col(sh, hip, 0.45), ...col(mid(pts[7], pts[8]), mid(pts[9], pts[10]), 0.3)];
+      const col = (a, b, t) => { const px = clamp(Math.round((a[0] + (b[0] - a[0]) * t - x0) / side * W) - 3, 0, W - 7), py = clamp(Math.round((a[1] + (b[1] - a[1]) * t - y0) / side * W) - 3, 0, W - 7); const d = wx.getImageData(px, py, 7, 7).data; if (hide && d[96] === 119 && d[97] === 119 && d[98] === 119) return [NaN, NaN, NaN]; let r = 0, g = 0, bl = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; bl += d[i + 2]; } return [r / 49, g / 49, bl / 49]; };
+      const shin = [0, 1].map(q => col(pts[9 + q], pts[11 + q], 0.45)), tone = [...col(sh, hip, 0.45), ...col(mid(pts[7], pts[8]), mid(pts[9], pts[10]), 0.3), ...shin[0].map((v, i) => (v + shin[1][i]) / 2)]; // 윗옷, 바지, 종아리
       return { pts, hip, sh, h, len, tone, vis: pts.slice(1, 13).reduce((s, q) => s + q[2], 0) / 12 };
     });
   }
-  const toneGap = (a, b) => Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0) / a.length) / 255;
+  const toneGap = (a, b) => { const n = Math.min(a.length, b.length); let s = 0, w = 0; for (let i = 0; i < n; i++) { const k = i < 6 ? 1 : 0.3; if (isNaN(a[i]) || isNaN(b[i])) continue; /* 가려서 못 본 곳 */ s += k * (a[i] - b[i]) ** 2; w += k; } return w ? Math.sqrt(s / w) / 255 : 0.2; };
   function findAt(lm, img, tx, ty) { // 손가락으로 짚은 곳의 사람
     const m = Math.min(img.width, img.height), M = Math.max(img.width, img.height); let best = null;
     for (const s of [0.3, 0.45, 0.7, 1, M / m * 1.05]) for (const p of detectIn(lm, img, tx, ty, m * s)) {
@@ -247,32 +263,63 @@
     return out;
   }
   /* 한 장면씩 따라가기. st: 지금까지의 상태(마지막 모습, 빠르기, 놓친 장면 수, 옷 색). goal: 이어질 다음 모습(있으면), end: 그 장면 */
-  const begin = (first, k) => ({ first, k, last: first, lastI: k, vel: [0, 0], miss: 0, len: first.len, tone: first.tone, sure: !!first.pts });
+  const begin = (first, k) => ({ first, k, last: first, lastI: k, vel: [0, 0], miss: 0, len: first.len, tone: first.tone, sure: !!first.pts, others: null });
+  // 같은 몸을 조금 다르게 본 것인지: 관절 여러 개가 같은 자리면 같은 사람 (겹쳐 선 옆 사람은 관절 자리가 다름)
+  const sameBody = (a, b, dx = 0, dy = 0) => { if (!a.pts || !b.pts) return dist(a.hip, b.hip) < b.len * 0.5; let n = 0; for (let k = 1; k < 13; k++) { const t = b.len * 0.13, o = k % 2 ? k + 1 : k - 1, p = [a.pts[k][0] - dx, a.pts[k][1] - dy]; if (dist(p, b.pts[k]) < t || dist(p, b.pts[o]) < t) n++; } return n >= 5; };
   const area = p => { if (p.box) return p.box; const X = p.pts.map(q => q[0]), Y = p.pts.map(q => q[1]), x = Math.min(...X), y = Math.min(...Y); return grow({ x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y }, 0.06); };
   async function advance(lm, shots, st, i, goal, end) {
-    const { first, k, last, lastI, vel, miss, len, tone } = st, boxed = !!(first.box || goal?.box); await conf(lm, boxed ? LOW : 0.3); // 기준은 네모로 표시한 구간에서만 낮춤
+    const { first, k, last, lastI, vel, miss, len, tone } = st, bare = p => !!p?.box && !p.pts, boxed = bare(first) || bare(goal); await conf(lm, boxed ? LOW : 0.3); // 기준은 뼈대 없이 네모만 표시한 구간에서만 낮춤
+    if (!st.others) { // 고른 장면에 함께 있는 옆 사람부터 알아 둠
+      const im = await pic(shots, k), L = []; for (const ox of [-1.1, 0, 1.1]) for (const p of detectIn(lm, im, first.hip[0] + ox * len, first.hip[1] - len * 0.12, len * 2.4)) if (p.vis > 0.5 && dist(p.hip, first.hip) > len * 0.2 && !sameBody(p, first) && !L.some(q => dist(q.hip, p.hip) < len * 0.25)) L.push({ n: 2, hip: p.hip, pts: p.pts, len: p.len, tone: p.tone, vel: [0, 0], lastI: k });
+      im.close?.(); st.others = L;
+    }
     const img = await pic(shots, i);
     let only = null; if (boxed && goal) { const f = (i - k) / (end - k), A = area(first), B = area(goal), m = q => A[q] + (B[q] - A[q]) * f; only = grow({ x: m('x'), y: m('y'), w: m('w'), h: m('h') }, 0.06 + 0.12 * Math.sin(Math.PI * f)); } // 앞뒤를 이은 범위 안만 봄
-    else if (first.box && miss < 6) only = grow({ ...first.box, x: first.box.x + last.hip[0] - first.hip[0], y: first.box.y + last.hip[1] - first.hip[1] }, 0.15);
-    const g = miss + 1; let px = last.hip[0] + vel[0] * Math.min(g, 5), py = last.hip[1] + vel[1] * Math.min(g, 5), best = null;
-    const far = 0.9 + 5 * (shots.dt || 1 / 30) * g; // 놓친 동안 사람이 갈 수 있는 거리(몸 길이 기준). 이보다 먼 사람은 옷이 비슷해도 다른 사람
-    if (boxed && goal && miss >= 2) { const f = (i - lastI) / (end - lastI); px = last.hip[0] + (goal.hip[0] - last.hip[0]) * f; py = last.hip[1] + (goal.hip[1] - last.hip[1]) * f; } // 놓쳤으면 이어질 쪽으로 가며 찾기
-    const look = (side, ox = 0, wide = 0, oy = 0) => { for (const p of detectIn(lm, img, px + ox, py - len * 0.12 + oy, side, null, only)) {
-      const d = dist(p.hip, [px, py]) / len, sc = Math.abs(Math.log(p.len / len)), tg = toneGap(p.tone, tone);
-      if (d > 0.35 + 0.08 * miss + wide || sc > 0.45 || (wide && (tg > 0.1 || d > far)) || (wide > 1 && (tg > 0.075 || p.vis < 0.6))) continue;
-      const cost = Math.min(d, 1.4) * (wide ? 0.4 : 1.2) + sc * 0.7 + tg * 2.4 + (1 - p.vis) * 0.4;
-      if (cost < 0.85 && (!best || cost < best.cost)) best = { ...p, cost };
+    else if (bare(first) && miss < 6) { const u = offs(shots.cam, shots.w, shots.h), a = u(lastI), b = u(i); only = grow({ ...first.box, x: first.box.x + last.hip[0] - first.hip[0] + b[0] - a[0], y: first.box.y + last.hip[1] - first.hip[1] + b[1] - a[1] }, 0.15); }
+    const off = offs(shots.cam, shots.w, shots.h), go = (a, b, p) => { const u = off(a), v = off(b); return [p[0] + v[0] - u[0], p[1] + v[1] - u[1]]; }; // 카메라가 움직인 만큼 옮김
+    const dt = shots.dt || 1 / 30, g = Math.abs(i - lastI), lh = go(lastI, i, last.hip), fade = (1 - 0.85 ** Math.min(g, 20)) / 0.15; let px = lh[0] + vel[0] * fade, py = lh[1] + vel[1] * fade, best = null;
+    const far = 0.35 + 6 * dt * g; // 놓친 동안 사람이 갈 수 있는 거리(몸 길이 기준). 이보다 먼 사람은 옷이 비슷해도 다른 사람
+    if (boxed && goal && miss >= 2) { const f = (i - lastI) / (end - lastI), gh = go(end, i, goal.hip); px = lh[0] + (gh[0] - lh[0]) * f; py = lh[1] + (gh[1] - lh[1]) * f; } // 놓쳤으면 이어질 쪽으로 가며 찾기
+    // 옆 사람들도 함께 따라감. 누구인지 헷갈리면 '그 사람 자리에 있던 사람인지'를 견줌
+    const W = st.others ? st.others.filter(o => Math.abs(i - o.lastI) * dt < 0.7) : [], at = o => { const q = go(o.lastI, i, o.hip), m = Math.min(Math.abs(i - o.lastI), 6); return [q[0] + o.vel[0] * m, q[1] + o.vel[1] * m]; };
+    const C = [], see = (cx, cy, side, lim, hide) => { for (const p of detectIn(lm, img, cx, cy, side, null, lim, hide)) { if (p.len < len * 0.4 || p.vis < 0.3) continue; const q = C.find(q => samePose(p, q)); if (!q) C.push(p); else if (p.vis > q.vis) Object.assign(q, p); } };
+    const shape = (p, r) => { let s = 0, w = 0; for (let k = 1; k < 13; k++) { const v = Math.min(p.pts[k][2], r.pts[k][2]); s += v * Math.hypot(p.pts[k][0] - p.hip[0] - r.pts[k][0] + r.hip[0], p.pts[k][1] - p.hip[1] - r.pts[k][1] + r.hip[1]); w += v; } return w ? s / w / len : 0; };
+    const match = (p, q, r, n, q2) => { // p가 '전에 q 자리에 있던 r'과 얼마나 다른지: 자리, 크기, 옷 색, 자세
+      const d = Math.min(dist(p.hip, q), q2 ? dist(p.hip, q2) + len * 0.05 : 1e9) / len, sc = Math.abs(Math.log(p.len / r.len)), tg = Math.min(toneGap(p.tone, r.tone), r.tone2 ? toneGap(p.tone, r.tone2) : 1); return { d, sc, tg, cost: Math.min(d, 1.4) * 1.2 + sc * 0.5 + Math.min(tg, 0.15) * 2.4 + clamp(tg - 0.15, 0, 0.25) * 1.5 + (1 - p.vis) * 0.4 + (r.pts ? Math.min(0.35, Math.max(0, shape(p, r) - 0.1 - 0.05 * Math.min(n, 8)) * 1.2) : 0) };
+    };
+    const me = { pts: last.pts, hip: last.hip, len, tone, tone2: st.tone2 }, pick = (wide, tgMax = 1, vis = 0) => { best = null; for (const p of C) {
+      const m = match(p, [px, py], me, g, lh), dl = dist(p.hip, lh) / len; if ((m.tg > 0.24 && st.sure) || m.sc > 0.55 || dl > far || m.d > 0.35 + 0.08 * Math.min(miss, 8) + wide || (wide && m.tg > tgMax) || p.vis < vis) continue;
+      const cost = wide ? m.cost - Math.min(m.d, 1.4) * 0.8 : m.cost; if (cost > 0.85 + (wide ? 0 : Math.min(miss, 6) * 0.05)) continue;
+      const rival = W.reduce((b, o) => { const a = Math.abs(i - o.lastI); return o.n < 2 ? b : Math.min(b, match(p, at(o), o, a).cost + Math.max(0, a - 2) * 0.02); }, 9); // 오래 안 보인 옆 사람은 덜 믿음
+      if (rival < cost && rival < m.cost) continue; // 옆 사람으로 보는 편이 더 맞음
+      if (!best || cost < best.cost) best = { ...p, cost };
     } };
-    look(len * (2.6 + Math.min(miss, 5) * 0.1)); if (!best || best.cost > 0.5) look(len * 2);
-    if (!best && miss >= 2) for (const ox of [-0.6, 0.6, -1.1, 1.1]) if (!best) look(len * 1.8, ox * len, 0.7); // 놓쳤으면 옆쪽까지 다시 찾기
+    see(px, py - len * 0.12, len * (2.6 + Math.min(miss, 5) * 0.1), only); pick(0);
+    if (!only) for (const o of W.map(o => [o, at(o)]).filter(([o, q]) => { const d = dist(q, [px, py]) / len; return d < 0.9 || (d < 1.7 && Math.abs(i - o.lastI) > 3); }).sort((a, b) => dist(a[1], [px, py]) - dist(b[1], [px, py])).slice(0, 2)) { // 가까이 있는 옆 사람 확인
+      const [, q] = o; if (!C.some(p => dist(p.hip, q) < o[0].len * 0.25)) see(q[0], q[1] - o[0].len * 0.12, o[0].len * 2, null);
+    }
+    pick(0);
+    if (!best || best.cost > 0.45) { see(px, py - len * 0.12, len * 2, only); pick(0); }
+    if (!best || best.cost > 0.55) { // 겹친 사람이 있으면 그 사람을 지우고 다시 보기
+      const them = C.filter(p => p !== best && dist(p.hip, [px, py]) < len * 1.8 && W.some(o => o.n > 1 && match(p, at(o), o, Math.abs(i - o.lastI)).cost < Math.min(0.6, match(p, [px, py], me, g, lh).cost - 0.15)));
+      if (them.length) { see(px, py - len * 0.12, len * 2.4, only, them); pick(0); if (!best) { see(px, py - len * 0.2, len * 1.8, only, them); pick(0); } } else { see(px, py - len * 0.12, len * 1.6, only); pick(0); }
+    }
+    if (!best && miss >= 2) for (const ox of [-0.6, 0.6, -1.1, 1.1]) if (!best) { see(px + ox * len, py - len * 0.12, len * 1.8, only); pick(0.7, 0.1); }
     if (!best && miss >= 6 && miss % 5 === 0) { // 오래 놓쳤으면 갈 수 있는 거리 안에서 옷 색과 크기가 같은 사람 찾기
-      for (let ox = len * 0.8; ox < shots.w; ox += len * 1.1) if (Math.abs(ox - px) < (far + 0.6) * len) for (const oy of [0, len * 0.6]) look(len * 2, ox - px, 99, oy + len * 0.12);
+      for (let ox = -Math.min(far, 3); ox <= Math.min(far, 3); ox += 0.9) for (const oy of [0, 0.6]) see(px + ox * len, py + oy * len, len * 2, only); pick(99, 0.075, 0.6);
     }
     img.close?.();
+    // 옆 사람 자리 새로 적기
+    const N = []; for (const p of C) if (p !== best && !(best && samePose(p, best)) && p.vis > 0.5 && (!best || (dist(p.hip, best.hip) > len * 0.2 && !sameBody(p, best)))) {
+      let b = null; for (const o of W) { const m = match(p, at(o), o, Math.abs(i - o.lastI)); if (m.d < 0.5 && m.cost < 0.7 && (best || m.cost < match(p, [px, py], me, g, lh).cost - 0.12) && (!b || m.cost < b.c)) b = { c: m.cost, o }; }
+      if (b && !N.some(q => q.was === b.o)) { const o = b.o, k = Math.abs(i - o.lastI), q = go(o.lastI, i, o.hip); N.push({ was: o, n: o.n + 1, hip: p.hip, pts: p.pts, len: o.len * 0.8 + p.len * 0.2, tone: o.tone.map((v, z) => isNaN(v) ? p.tone[z] : isNaN(p.tone[z]) ? v : v * 0.8 + p.tone[z] * 0.2), vel: [0, 1].map(z => o.vel[z] * 0.5 + (p.hip[z] - q[z]) / k * 0.5), lastI: i }); }
+      else if (!b && /* 본인 가까이서 새로 보인 것은 본인의 다른 모습일 수 있어 적지 않음 */ dist(p.hip, best ? best.hip : [px, py]) > len * (best ? 0.7 : 1 + 0.1 * Math.min(miss, 8))) N.push({ n: 1, hip: p.hip, pts: p.pts, len: p.len, tone: p.tone, vel: [0, 0], lastI: i });
+    }
+    st.others = [...N.map(({ was, ...o }) => o), ...W.filter(o => !N.some(q => q.was === o) && !(best && o.lastI !== i && Math.abs(i - o.lastI) * dt > 0.25 && dist(at(o), best.hip) < len * 0.25))].slice(0, 6);
     if (best) {
       if (!st.sure && best.vis > 0.6) { st.tone = best.tone; st.sure = true; } // 네모에서 시작했으면 처음 찾은 몸에서 옷 색을 다시 읽음
-      const nv = [(best.hip[0] - last.hip[0]) / g, (best.hip[1] - last.hip[1]) / g];
-      st.vel = [vel[0] * 0.45 + nv[0] * 0.55, vel[1] * 0.45 + nv[1] * 0.55]; st.len = len * 0.88 + best.len * 0.12; st.last = best; st.lastI = i; st.miss = 0;
+      const nv = [(best.hip[0] - lh[0]) / g, (best.hip[1] - lh[1]) / g];
+      st.vel = [vel[0] * 0.45 + nv[0] * 0.55, vel[1] * 0.45 + nv[1] * 0.55]; st.len = len * 0.88 + best.len * 0.12; st.last = best; st.lastI = i; st.miss = 0; if (best.cost < 0.4 && best.vis > 0.75) st.tone2 = (st.tone2 || st.tone).map((v, z) => isNaN(best.tone[z]) ? v : v * 0.85 + best.tone[z] * 0.15); // 빛에 따라 달라지는 색
     } else st.miss++;
     return best;
   }
@@ -282,7 +329,7 @@
      - 놓친 장면을 고르면 그 빈 구간만 채우고, 이미 따라간 앞뒤는 건드리지 않음
      - 잘못 따라간 장면을 고르면 앞뒤로 고쳐 가다가, 전에 따라간 모습과 다시 같아지면 거기서 멈춤 */
   function chaser(lm, shots, P, A) {
-    const n = shots.blobs.length, own = new Array(n).fill(0), jobs = [], snap = {}; // snap: 표시하기 전 모습 (표시를 지우면 되돌림)
+    const n = shots.blobs.length, own = new Array(n).fill(0), jobs = [], off0 = offs(shots.cam, shots.w, shots.h), rel = (p, a, b) => { const u = off0(a), v = off0(b); return [p[0] + v[0] - u[0], p[1] + v[1] - u[1]]; }, snap = {}; // snap: 표시하기 전 모습 (표시를 지우면 되돌림)
     let seq = 0, did = 0;
     const next = (k, d) => { for (let i = k + d; i >= 0 && i < n; i += d) if (P[i] || A[i]) return i; return d > 0 ? n : -1; };
     const start = (k, first, fix) => { seq++; own[k] = seq; for (const d of [1, -1]) jobs.push({ k, d, i: k + d, fix, seq, old: new Map(), run: 0, keep: 0, st: begin(first, k) }); jobs.sort((a, b) => b.seq - a.seq || b.d - a.d); };
@@ -311,8 +358,8 @@
             if (i < 0 || i >= n || A[i]) { if (A[i] && j.fix) join(j, i); break; }
             if (had && own[i] > j.seq) break;
             if (had && !j.fix) { // 빈 구간을 다 채움. 그 뒤는 그대로 두고, 짚은 사람이 거기까지 갈 수 없을 때(=전에 다른 사람을 따라감)만 더 고쳐 감
-              const M = A[j.k] || P[j.k], hop = (a, b, f) => dist(a.hip, b.hip) / b.len > 0.3 + 4 * (shots.dt || 1 / 30) * Math.abs(f);
-              if (M && !hop(M, had, i - j.k)) { if (hop(st.last, had, i - st.lastI)) join(j, i); break; } // 채우다 옆으로 샜으면 샌 부분만 뺌
+              const M = A[j.k] || P[j.k], hop = (a, b, f, u, v) => dist(rel(a.hip, u, v), b.hip) / b.len > 0.3 + 4 * (shots.dt || 1 / 30) * Math.abs(f);
+              if (M && !hop(M, had, i - j.k, j.k, i)) { if (hop(st.last, had, i - st.lastI, st.lastI, i)) join(j, i); break; } // 채우다 옆으로 샜으면 샌 부분만 뺌
               j.fix = true;
             }
             const e = next(i - d, d), goal = j.fix || e < 0 || e >= n ? null : A[e] || P[e], best = await advance(lm, shots, st, i, goal, e); did++;
@@ -330,28 +377,37 @@
     };
   }
   // 좌우 뒤바뀜 바로잡기 → 빈 곳 채우기 → 떨림 줄이기.  q: 0 못 찾음(채운 값), 1 찾음
-  function clean(raw) {
-    const n = raw.length, P = raw.map(r => r ? r.pts.map(p => [...p]) : null);
-    let prev = null;
-    for (let i = 0; i < n; i++) {
-      if (!P[i]) continue;
+  /* 따라간 결과 정리. 카메라 움직임을 뺀 자리에서 셈함.
+     가려지거나 겹쳐 믿기 어려운 관절은 쓰지 않고, 앞뒤로 또렷했던 관절의 움직임을 이어 예측함 (보임 0.3 = 흐리게 그리고 계산에는 안 씀). 앞뒤가 너무 멀면 표시하지 않음 (보임 0) */
+  function clean(raw, off, dt = 1 / 30) {
+    off ||= () => [0, 0]; const n = raw.length, K = KEEP.length, P = raw.map((r, i) => { const o = off(i); return r ? r.pts.map(p => [p[0] - o[0], p[1] - o[1], p[2]]) : null; }), q = P.map(p => p ? 1 : 0);
+    let prev = null; for (let i = 0; i < n; i++) { if (!P[i]) continue;
       if (prev) for (const g of [['sh', 'el', 'wr'], ['hip', 'kn', 'an', 'toe']]) {
-        let a = 0, b = 0;
-        for (const k of g) { const [l, r] = J[k]; a += dist(P[i][l], prev[l]) + dist(P[i][r], prev[r]); b += dist(P[i][l], prev[r]) + dist(P[i][r], prev[l]); }
+        let a = 0, b = 0; for (const k of g) { const [l, r] = J[k]; a += dist(P[i][l], prev[l]) + dist(P[i][r], prev[r]); b += dist(P[i][l], prev[r]) + dist(P[i][r], prev[l]); }
         if (b < a * 0.6) for (const k of g) { const [l, r] = J[k];[P[i][l], P[i][r]] = [P[i][r], P[i][l]]; }
       }
       prev = P[i];
     }
-    const q = P.map(p => p ? 1 : 0), idx = q.map((v, i) => v ? i : -1).filter(i => i >= 0);
-    for (let i = 0; i < n; i++) if (!P[i]) {
-      const a = idx.filter(k => k < i).pop(), b = idx.find(k => k > i), A = P[a ?? b], B = P[b ?? a], t = a == null || b == null ? 0 : (i - a) / (b - a);
-      P[i] = A.map((p, k) => [p[0] + (B[k][0] - p[0]) * t, p[1] + (B[k][1] - p[1]) * t, 0]);
-    }
-    const S = P.map((p, i) => p.map((_, k) => {
-      const at = d => P[clamp(i + d, 0, n - 1)][k], m = c => med([at(-1)[c], at(0)[c], at(1)[c]]);
-      return [at(0)[0] * 0.5 + m(0) * 0.5, at(0)[1] * 0.5 + m(1) * 0.5, p[k][2]];
-    }));
-    return { pts: S, q };
+    const idx = q.map((v, i) => v ? i : -1).filter(i => i >= 0), len = med(idx.map(i => bodyOf(P[i]).len)) || 1, hip = p => mid(p[7], p[8]);
+    // 믿을 만한 관절 고르기: 또렷이 보이고, 뼈 길이가 갑자기 늘지 않고, 앞뒤 장면에서 혼자 튀지 않음
+    const ok = P.map(p => p ? p.map(j => j[2] >= 0.5) : new Array(K).fill(false)), L = BONES.map(([a, b]) => med(idx.filter(i => ok[i][a] && ok[i][b]).map(i => dist(P[i][a], P[i][b]))));
+    for (const i of idx) BONES.forEach(([a, b], z) => { if (z > 0 && a !== 7 && L[z] > 0 && dist(P[i][a], P[i][b]) > L[z] * 1.9 + len * 0.04) ok[i][b] = false; });
+    const jump = []; for (const i of idx) for (let k = 0; k < K; k++) if (ok[i][k] && P[i - 1] && P[i + 1] && ok[i - 1][k] && ok[i + 1][k]) { const m = mid(P[i - 1][k], P[i + 1][k]), a = dist(P[i][k], m), b = dist(P[i - 1][k], P[i + 1][k]); if (a > len * 0.16 && a > b * 1.6) jump.push([i, k]); } jump.forEach(([i, k]) => { ok[i][k] = false; });
+    const bent = []; for (const [a, b, c] of [[1, 3, 5], [2, 4, 6], [7, 9, 11], [8, 10, 12]]) { const an = i => P[i] && ok[i][a] && ok[i][b] && ok[i][c] ? angle(P[i][a], P[i][b], P[i][c]) : null; for (const i of idx) { const v = an(i), near2 = d => { for (let k = 1; k <= 2; k++) { const u = i + d * k >= 0 && i + d * k < n ? an(i + d * k) : null; if (u != null) return u; } return null; }, u = near2(-1), w = near2(1); if (v != null && u != null && w != null && Math.abs(v - u) > 45 && Math.abs(v - w) > 45 && Math.sign(v - u) === Math.sign(v - w)) bent.push([i, b, c]); } } bent.forEach(([i, b, c]) => { ok[i][b] = ok[i][c] = false; }); // 팔이나 다리가 한 장면만 확 꺾인 것
+    // 두 점과 그 바깥의 빠르기로 매끈하게 잇기
+    const curve = (get, a, b, i) => { const A = get(a), B = get(b), t = (i - a) / (b - a), w = b - a, lim = len * 0.5, va = get(a - 1) ? [0, 1].map(z => clamp((A[z] - get(a - 1)[z]) * w * 0.6, -lim, lim)) : [0, 0], vb = get(b + 1) ? [0, 1].map(z => clamp((get(b + 1)[z] - B[z]) * w * 0.6, -lim, lim)) : [0, 0], t2 = t * t, t3 = t2 * t; return [0, 1].map(z => { const D = B[z] - A[z], u = va[z] || D, v = vb[z] || D; return A[z] * (2 * t3 - 3 * t2 + 1) + u * (t3 - 2 * t2 + t) + B[z] * (3 * t2 - 2 * t3) + v * (t3 - t2); }); };
+    const near = (f, i, d, far) => { for (let k = i + d; k >= 0 && k < n && Math.abs(k - i) * dt <= far; k += d) if (f(k)) return k; return null; }, C = P.map(p => p && hip(p)), solid = P.map((p, i) => !!p && (ok[i][7] || ok[i][8]) && ok[i].filter(Boolean).length >= 6);
+    const mids = P.map((p, i) => { if (solid[i]) return C[i]; const a = near(k => solid[k], i, -1, 0.6), b = near(k => solid[k], i, 1, 0.6); return a != null && b != null && (b - a) * dt <= 0.8 ? curve(k => solid[k] ? C[k] : null, a, b, i) : p ? C[i] : null; });
+    const S = P.map((p, i) => {
+      if (!mids[i]) { const a = near(k => P[k], i, -1, 1e9), b = near(k => P[k], i, 1, 1e9), A = P[a ?? b], B = P[b ?? a], t = a == null || b == null ? 0 : (i - a) / (b - a); return A.map((v, k) => [v[0] + (B[k][0] - v[0]) * t, v[1] + (B[k][1] - v[1]) * t, 0]); } // 자리만 채우고 그리지 않음
+      return new Array(K).fill(0).map((_, k) => {
+        if (p && ok[i][k]) return p[k]; const good = z => ok[z]?.[k] && mids[z], a = near(good, i, -1, 0.5), b = near(good, i, 1, 0.5), get = z => good(z) ? [P[z][k][0] - mids[z][0], P[z][k][1] - mids[z][1]] : null;
+        if (a != null && b != null && (b - a) * dt <= 0.7) { const c = curve(get, a, b, i); return [mids[i][0] + c[0], mids[i][1] + c[1], 0.3]; }
+        if (p) return [p[k][0], p[k][1], p[k][2] < 0.2 ? 0 : 0.3]; const z = a ?? b, c = z != null && Math.abs(z - i) * dt < 0.15 ? get(z) : null; return c ? [mids[i][0] + c[0], mids[i][1] + c[1], 0.3] : [mids[i][0], mids[i][1], 0];
+      });
+    });
+    const at = (i, k) => S[clamp(i, 0, n - 1)][k];
+    return { q, pts: S.map((p, i) => { const o = off(i); return p.map((j, k) => { const m = c => med([at(i - 1, k)[c], j[c], at(i + 1, k)[c]]), hid = at(i - 1, k)[2] < 0.1 || at(i + 1, k)[2] < 0.1; return [(hid ? j[0] : j[0] * 0.5 + m(0) * 0.5) + o[0], (hid ? j[1] : j[1] * 0.5 + m(1) * 0.5) + o[1], j[2]]; }); }) };
   }
 
   /* ---------- 핵심 순간 찾기 ---------- */
@@ -378,6 +434,7 @@
     return b;
   }
   function guess(T, m, hit) {
+    T = steady(T, hit);
     const n = T.pts.length, H = body(T), f = s => Math.round(s / T.dt), unsure = new Set(), lost = (a, b) => { let c = 0; a = clamp(a, 0, n - 1); b = clamp(b, a, n - 1); for (let i = a; i <= b; i++) c += !T.q[i]; return c / (b - a + 1); }, ev = { hit }, pk = peakOf(T, hit), dir = facing(T, hit, m);
     const jump = () => {
       let g1 = pk, g2 = pk;
@@ -412,19 +469,25 @@
   async function ballLook(shots, t, dt, onp, alive) {
     const B = window.SvBall, step = Math.max(1, Math.round(1 / 30 / dt)), asp = shots.h / shots.w, F = [], G = [];
     for (let i = 0; i < t.length; i += step) { if (!alive()) return null; const img = await pic(shots, i); G.push(B.gray(img, asp)); img.close?.(); F.push({ t: t[i], c: [] }); if (i % 10 === 0) { onp?.(i / t.length * 0.4); await tick(); } }
-    const c = await B.find(G, asp, v => onp?.(0.4 + v * 0.6), alive); if (!c) return null; F.forEach((f, i) => f.c = c[i]); return { F, asp };
+    const c = await B.find(G, asp, v => onp?.(0.4 + v * 0.6), alive); if (!c) return null; F.forEach((f, i) => f.c = c[i]); await camOf(shots, null, alive); return airOf(F, asp, shots.cam && F.map((_, i) => shots.cam[i * step]));
+  }
+  // 공 후보를 카메라가 움직인 만큼 빼서 옮김. cam: F와 같은 순서. air.off(t): 그 시각에 카메라가 옮겨 간 만큼 (긴 쪽 1000)
+  function airOf(F, asp, cam) {
+    const M = Math.max(1, asp), at = t => { if (!cam) return [0, 0]; let i = 0; while (i < F.length - 2 && F[i + 1].t <= t) i++; const a = F[i], b = F[i + 1] || a, u = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0; return [0, 1].map(k => (cam[i][k] + ((cam[i + 1] || cam[i])[k] - cam[i][k]) * u) * 1000); };
+    if (cam) F.forEach((f, i) => { f.keep = f.c.filter(c => { let n = 0, mv = 0; for (let j = Math.max(0, i - 8); j <= Math.min(F.length - 1, i + 8); j++) if (j !== i && F[j].c.some(q => Math.hypot(q[1] - c[1], (q[2] - c[2]) * asp) < 0.012)) { n++; mv = Math.max(mv, Math.hypot(cam[i][0] - cam[j][0], cam[i][1] - cam[j][1])); } return !(n >= 4 && mv > 0.03); }); }); // 카메라가 도는데 화면 제자리에 있는 것은 얹은 글자나 그림
+    return { asp, off: at, F: cam ? F.map((f, i) => ({ t: f.t, c: f.keep.map(c => [c[0], c[1] - cam[i][0] * M, c[2] - cam[i][1] * M / asp]) })) : F };
   }
   // 고른 사람이 친 공을 골라 장면마다 위치로. 결과를 T.fl 에 둠
   function flight(T, air, m, hit, shots) { // 궤적은 고른 사람의 키를 자로 삼아 '공답게 떨어지는 것'만 남김 (키 1.7m에 중력 9.81)
-    const B = window.SvBall, k = 1000 / Math.max(shots.w, shots.h), H = body(T), near = t => clamp(Math.round((t - T.t[0]) / T.dt), 0, T.t.length - 1), sc = p => p && [p[0] / k, p[1] / k, p[2] ?? 1];
-    const c = B.choose(B.arcs(air.F, air.asp, H * k * 5.8), T.t[hit], t => { const p = T.pts[near(t)]; return [[p[5][0] * k, p[5][1] * k], [p[6][0] * k, p[6][1] * k]]; }, H * k, m); if (!c) return null;
-    const fl = { p: T.t.map(t => sc(c.at(t))) }; if (fl.p.filter(Boolean).length < 4) return null;
+    const B = window.SvBall, k = 1000 / Math.max(shots.w, shots.h), H = body(T), near = t => clamp(Math.round((t - T.t[0]) / T.dt), 0, T.t.length - 1), O = air.off || (() => [0, 0]), sc = (p, t) => { if (!p) return p; const o = O(t); return [(p[0] + o[0]) / k, (p[1] + o[1]) / k, p[2] ?? 1]; }; // O: 카메라가 옮겨 간 만큼. 궤적은 이것을 빼고 셈한 뒤 화면 자리로 되돌림
+    const c = B.choose(B.arcs(air.F, air.asp, H * k * 5.8), T.t[hit], t => { const p = T.pts[near(t)], o = O(t); return [[p[5][0] * k - o[0], p[5][1] * k - o[1]], [p[6][0] * k - o[0], p[6][1] * k - o[1]]]; }, H * k, m); if (!c) return null;
+    const fl = { p: T.t.map(t => sc(c.at(t), t)) }; if (fl.p.filter(Boolean).length < 4) return null;
     const h = c.hit; if (h && m !== 'block') {
-      fl.hit = near(h.t); fl.ball = (fl.p[fl.hit] || [h.x / k, h.y / k]).slice(0, 2);
+      fl.hit = near(h.t); fl.ball = (fl.p[fl.hit] || sc([h.x, h.y], h.t)).slice(0, 2);
       if (m === 'spike' || m === 'serve') { const i = c.chain.indexOf(h.from), a = i > 0 ? c.cut[i - 1] : h.from.a; if ((i > 0 || a > T.t[0] + 0.08) && h.from.f.vel(a)[1] < -120 && h.t - a > 0.2) fl.toss = near(a); }
-      else if (h.v[1] < 0) {
+      else if (h.v && h.v[1] < 0) {
         fl.deg = Math.atan2(-h.v[1], Math.abs(h.v[0])) * 180 / Math.PI; const top = h.t - h.v[1] / h.to.f.g, p = T.pts[fl.hit];
-        if (h.to.f.g > 300 && top < h.to.b + 0.15 && p[0][2] >= 0.5) fl.up = (p[0][1] - H * 0.09 - h.to.f.at(top)[1] / k) / H;
+        if (h.to.f.g > 300 && top < h.to.b + 0.15 && p[0][2] >= 0.5) fl.up = (p[0][1] - H * 0.09 - (h.to.f.at(top)[1] + O(h.t)[1]) / k) / H;
       }
     }
     return fl;
@@ -433,7 +496,8 @@
     if (!window.SvBall) return;
     try {
       if (!base.air) {
-        const S = o.scan, a = T.t[0], b = T.t[T.t.length - 1]; if (S && S.from <= a + 0.05 && S.to >= b - 0.05) base.air = S.air;
+        const S = o.scan, a = T.t[0], b = T.t[T.t.length - 1]; const ts = S ? S.air.F.map(f => f.t).filter(t => t > a - 0.06 && t < b + 0.06) : [], holes = ts.filter((t, i) => i && t - ts[i - 1] > 0.05).length; // 재생하며 볼 때 빠진 장면이 있으면 담아 둔 장면으로 다시 찾음
+        if (S && S.from <= a + 0.05 && S.to >= b - 0.05 && holes <= ts.length * 0.03) base.air = S.air;
         else { const pr = progress(bd, '공을 따라가고 있어요', '공이 날아간 길과 맞은 순간을 찾아요.'); let on = true; base.air = await Promise.race([ballLook(shots, T.t, T.dt, pr, () => on && alive()), new Promise(r => setTimeout(() => { on = false; r(null); }, 60000))]); }
       }
       if (base.air) T.fl = flight(T, base.air, o.motion, base.kept?.hit ?? base.hit, shots);
@@ -459,14 +523,14 @@
     const B = window.SvBall; if (!B || !('VideoFrame' in window) || !HTMLVideoElement.prototype.requestVideoFrameCallback) return null;
     const loaded = B.load(), host = document.createElement('div'); loaded.catch(() => {}); host.style.cssText = 'position:absolute;left:0;top:0'; root.appendChild(host); let v;
     try {
-      v = await openVideo(blob, host, true); const len = 12, from = Math.max(0, v._dur / 2 - len / 2), to = Math.min(v._dur, from + len), asp = v.videoHeight / v.videoWidth, F = [], G = []; if (from) await seek(v, from);
+      v = await openVideo(blob, host, true); const len = 12, from = Math.max(0, v._dur / 2 - len / 2), to = Math.min(v._dur, from + len), asp = v.videoHeight / v.videoWidth, F = [], G = [], C = B.camera(asp); if (from) await seek(v, from);
       await new Promise((res, rej) => {
         const end = setTimeout(res, (to - from) * 1600 + 3000), fin = () => { clearTimeout(end); res(); };
-        const cb = () => { if (!alive()) return fin(); let t; try { const f = new VideoFrame(v); t = f.timestamp / 1e6; if (!F.length || t - F[F.length - 1].t > 0.024) { G.push(B.gray(f, asp)); F.push({ t, c: [] }); } f.close(); } catch (e) { clearTimeout(end); return rej(e); } if (t >= to) return fin(); v.requestVideoFrameCallback(cb); };
+        const cb = () => { if (!alive()) return fin(); let t; try { const f = new VideoFrame(v); t = f.timestamp / 1e6; if (!F.length || t - F[F.length - 1].t > 0.024) { G.push(B.gray(f, asp)); C.add(B.camGray(f, asp)); F.push({ t, c: [] }); } f.close(); } catch (e) { clearTimeout(end); return rej(e); } if (t >= to) return fin(); v.requestVideoFrameCallback(cb); };
         v.requestVideoFrameCallback(cb); v.onended = fin; v.play().catch(rej);
       });
       v.pause(); if (!alive() || F.length < 12) return null; await loaded; const c = await B.find(G, asp, null, alive); if (!c) return null; F.forEach((f, i) => f.c = c[i]);
-      const arcs = B.arcs(F, asp); return { air: { F, asp }, from: F[0].t, to: F[F.length - 1].t, hits: B.hits(arcs, motion, v._dur || 1e9) };
+      const air = airOf(F, asp, C.done()), arcs = B.arcs(air.F, asp); return { air, from: F[0].t, to: F[F.length - 1].t, hits: B.hits(arcs, motion, v._dur || 1e9) };
     } catch (e) { console.warn('공 미리 찾기 안 됨', e); return null; } finally { if (v) { URL.revokeObjectURL(v._url); v.removeAttribute('src'); } host.remove(); }
   }
 
@@ -501,6 +565,7 @@
   }
   const nearSeen = (T, i) => { const r = Math.floor(0.051 / T.dt); for (let d = 0; d <= r; d++) if (T.q[i - d] || T.q[i + d]) return true; return false; }; // 그 장면이나 0.05초 안에 몸이 보였는지 (어깨 위치는 그 사이 거의 같음)
   function measure(T, m, ev, mk) {
+    T = steady(T, ev.hit);
     const ball = mk.ball;
     const M = {}, H = body(T), hit = ev.hit, dir = facing(T, hit, m), t = k => T.t[ev[k]], f = s => Math.round(s / T.dt);
     const ok = (i, js) => T.q[i] && js.every(k => T.pts[i][k][2] >= 0.5);
@@ -546,14 +611,13 @@
   function drawBones(x, p, seen, arm, k, dashed) {
     x.lineCap = 'round'; x.lineJoin = 'round';
     for (const [a, b] of BONES) {
-      const hot = arm != null && ((a === J.sh[arm] && b === J.el[arm]) || (a === J.el[arm] && b === J.wr[arm])), low = !seen || p[a][2] < 0.5 || p[b][2] < 0.5;
+      const v = Math.min(p[a][2], p[b][2]); if (v < 0.1) continue; // 어디 있는지 모르는 관절은 그리지 않음
+      const hot = arm != null && ((a === J.sh[arm] && b === J.el[arm]) || (a === J.el[arm] && b === J.wr[arm])), low = !seen || v < 0.5; // low: 가려져서 앞뒤 움직임으로 예측한 관절
       x.beginPath(); x.moveTo(p[a][0], p[a][1]); x.lineTo(p[b][0], p[b][1]);
-      x.setLineDash(low ? [5 * k, 5 * k] : []);
       x.strokeStyle = 'rgba(6,18,42,.55)'; x.lineWidth = (hot ? 6.5 : 5) * k; if (!low) x.stroke();
-      x.strokeStyle = low ? 'rgba(255,255,255,.55)' : hot ? '#F8BE34' : '#fff'; x.lineWidth = (hot ? 4 : 2.6) * k; x.stroke();
+      x.strokeStyle = low ? (hot ? 'rgba(248,190,52,.4)' : 'rgba(255,255,255,.35)') : hot ? '#F8BE34' : '#fff'; x.lineWidth = (hot ? 4 : 2.6) * k; x.stroke();
     }
-    x.setLineDash([]);
-    for (let i = 1; i < 13; i++) { x.beginPath(); x.arc(p[i][0], p[i][1], 3 * k, 0, 7); x.fillStyle = p[i][2] < 0.5 || !seen ? 'rgba(255,255,255,.5)' : '#fff'; x.fill(); }
+    for (let i = 1; i < 13; i++) if (p[i][2] >= 0.1) { x.beginPath(); x.arc(p[i][0], p[i][1], 3 * k, 0, 7); x.fillStyle = p[i][2] < 0.5 || !seen ? 'rgba(255,255,255,.35)' : '#fff'; x.fill(); }
   }
   function drawAngle(x, a, b, c, k, text) {
     const s = Math.atan2(a[1] - b[1], a[0] - b[0]), e = Math.atan2(c[1] - b[1], c[0] - b[0]); let d = e - s; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
@@ -778,7 +842,7 @@
   function gapOf(q) { let b = null, L = 0, s = -1; for (let i = 0; i <= q.length; i++) { if (i < q.length && !q[i]) { if (s < 0) s = i; } else if (s >= 0) { if (i - s > L) { L = i - s; b = (s + i - 1) >> 1; } s = -1; } } return L > 4 ? b : null; }
   async function run(o, mo, bd, lm, shots, base, anchors, alive, mode, back, raw) {
     root._busy = true; const was = back && base.T, share = T => T.q.reduce((s, q) => s + q, 0) / T.q.length;
-    const T = { t: base.t, dt: base.dt, ...(raw.some(Boolean) ? clean(raw) : { pts: raw.map(() => KEEP.map(() => [-99, -99, 0])), q: raw.map(() => 0) }) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
+    const T = { t: base.t, dt: base.dt, off: offs(shots.cam, shots.w, shots.h), ...(raw.some(Boolean) ? clean(raw, offs(shots.cam, shots.w, shots.h), base.dt) : { pts: raw.map(() => KEEP.map(() => [-99, -99, 0])), q: raw.map(() => 0) }) }, seen = T.q.reduce((s, q) => s + q, 0) / T.q.length;
     root._busy = false; const wasRaw = base.raw; base.T = T; base.raw = raw;
     if (was && share(was) > seen + 0.03) { // 다시 짚었는데 전보다 못 따라갔으면 앞 결과를 덮어쓰기 전에 물어봄
       const go2 = await new Promise(r => {
@@ -839,7 +903,7 @@
     const asks = only ? list.filter(k => only.includes(k)) : list;
     let tossTag = kept.tag || '', sel = null, cur = 0, tok = 0, tallOn = false, editTall = false, farNet = false, autoFloor = !!kept.auto; // tallOn: 키로 재는 중
     if (m === 'block' && !mk.tip) mk.tip = handOf(T, m, ev.hit);
-    const nm = k => TAP[k] || evName(m, k), ground = () => todo.has('takeoff') || skipped.has('takeoff') ? null : groundOf(T, ev.takeoff), done = k => k === 'net' ? (tallOn ? tallOk(mk.tall) && !editTall : !!mk.netH && mk.net.length === 2) : isTap(k) ? !!mk[k] : true;
+    const nm = k => TAP[k] || evName(m, k), ground = () => todo.has('takeoff') || skipped.has('takeoff') ? null : groundOf(steady(T, ev.hit), ev.takeoff), done = k => k === 'net' ? (tallOn ? tallOk(mk.tall) && !editTall : !!mk.netH && mk.net.length === 2) : isTap(k) ? !!mk[k] : true;
     bd.innerHTML = `<h2 class="ask"></h2><p class="why"></p><div class="chips" role="group" aria-label="핵심 순간"></div>
       <div class="chips nh" style="display:none" role="group" aria-label="네트 높이">${Object.entries(NET).map(([h, n]) => `<button class="chip2" type="button" data-h="${h}">${n} ${h}cm</button>`).join('')}</div>
       <div class="stage"><canvas></canvas></div>
@@ -970,6 +1034,7 @@
     const metrics = measure(T, o.motion, ev, mk), frames = await keyShots(shots, T, o.motion, ev);
     last = { shots, t: T.t };
     const track = { v: 1, w: shots.w, h: shots.h, dt: T.dt, t: T.t.map(t => +t.toFixed(4)), q: T.q, p: T.pts.map(p => p.flatMap(j => [Math.round(j[0]), Math.round(j[1]), Math.round(j[2] * 100)])), ev, ball: mk.ball && mk.ball.map(Math.round), tip: mk.tip && mk.tip.map(Math.round), hand: mk.hand && mk.hand.map(Math.round), net: mk.net && mk.net.map(q => q.map(Math.round)), netH: mk.netH, reach: metrics.reach_cm ? mk.reach : null };
+    const cm = camPack(shots.cam); if (cm) track.cam = cm;
     if (T.fl) track.fl = { p: T.fl.p.map(p => p ? [Math.round(p[0]), Math.round(p[1]), p[2]] : 0), hit: T.fl.hit, toss: T.fl.toss };
     const r = await motionApi('analyze', { motion: o.motion, metrics, toss_tag: tossTag, frames, track, redo: o.redo || 0, sig: o.sig ? await o.sig() : null });
     if (!alive()) return; root._busy = false;
@@ -987,7 +1052,7 @@
 
   /* ---------- 결과 화면 ---------- */
   const LV = { good: '좋아요', more: '조금 더', practice: '연습 필요' };
-  function unpack(k) { return { t: k.t, dt: k.dt, q: k.q, pts: k.p.map(a => { const o = []; for (let i = 0; i < a.length; i += 3) o.push([a[i], a[i + 1], a[i + 2] / 100]); return o; }) }; }
+  function unpack(k) { return { off: k.cam ? offs(k.cam, k.w, k.h) : null, t: k.t, dt: k.dt, q: k.q, pts: k.p.map(a => { const o = []; for (let i = 0; i < a.length; i += 3) o.push([a[i], a[i + 1], a[i + 2] / 100]); return o; }) }; }
   // 안 나온 항목: [항목, 이름, 표시하면 알 수 있는 것, 필요한 표시들(없으면 이 영상으로는 잴 수 없음)]
   function missing(m, d, T) {
     const ev = d.track.ev, tr = d.track, M = d.metrics, out = [], no = k => M[k] == null, has = k => TILES[m].includes(k), lack = ks => ks.filter(k => ev[k] == null), jump = lack(['takeoff', 'land']);
@@ -1049,8 +1114,8 @@
       const img = await pic(shots, i); if (ld && t === tok) ld.textContent = ''; if (t !== tok || my !== live) return;
       const [vx, vy, vw, vh] = zoom ? views[i] : [0, 0, shots.w, shots.h], z = cv.width / vw, k = vw / 400, p = T.pts[i], e = at(i);
       x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height); x.setTransform(z, 0, 0, z, -vx * z, -vy * z); x.drawImage(img, 0, 0, shots.w, shots.h); img.close?.();
-      if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { const q = T.pts[j][J.wr[arm]], b4 = T.pts[Math.max(0, j - 1)][J.wr[arm]]; if (!T.q[j] || q[2] < 0.5 || dist(q, b4) > H * 0.3) { on = false; continue; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
-      if (ball && fl) view === 'tail' ? drawTail(x, fl, i, k, 0.6 / T.dt) : drawFlight(x, fl, i, k);
+      if (arm != null) { x.beginPath(); let on = false; for (let j = Math.max(0, i - Math.round(0.45 / T.dt)); j <= i; j++) { const mv = z => { const w = T.pts[z][J.wr[arm]]; if (!T.off) return w; const a = T.off(i), b = T.off(z); return [w[0] + a[0] - b[0], w[1] + a[1] - b[1], w[2]]; }, q = mv(j), b4 = mv(Math.max(0, j - 1)); if (!T.q[j] || q[2] < 0.5 || dist(q, b4) > H * 0.3) { on = false; continue; } on ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); on = true; } x.strokeStyle = 'rgba(248,190,52,.7)'; x.lineWidth = 2.5 * k; x.stroke(); }
+      if (ball && fl) { const F = T.off ? fl.map((q, j) => { if (!q) return q; const a = T.off(i), b = T.off(j); return [q[0] + a[0] - b[0], q[1] + a[1] - b[1], q[2]]; }) : fl; view === 'tail' ? drawTail(x, F, i, k, 0.6 / T.dt) : drawFlight(x, F, i, k); } // 카메라가 움직였으면 지나온 길도 지금 화면에 맞춰 옮김
       drawBones(x, p, T.q[i], arm, k);
       const an = (js) => { if (seenJ(i, js)) drawAngle(x, ...js.map(q => p[q]), k, Math.round(angle(...js.map(q => p[q]))) + '°'); };
       if (e === 'hit') drawMarks(x, m, ball && fl && fl[i] && m !== 'block' && !d.track.reach ? { ...d.track, ball: null, hand: null } : d.track, k);
@@ -1068,7 +1133,7 @@
       cap.classList.toggle('on', !!e);
       graph(i);
     }
-    const hy = T.pts.map(p => hipOf(p)[1]), ref = hy[ev.takeoff ?? 0];
+    const hy = steady(T, ev.hit).pts.map(p => hipOf(p)[1]), ref = hy[ev.takeoff ?? 0];
     function graph(i) {
       if (!gr) return; const W = gr.width = Math.max(300, gr.clientWidth * 2), Hh = gr.height = 180, g = gr.getContext('2d'), v = hy.map(y => (ref - y) / H), lo = Math.min(...v, -0.1), hi = Math.max(...v, 0.2), X = j => 8 + j / (n - 1) * (W - 16), Y = q => 122 - (q - lo) / (hi - lo) * 110;
       g.clearRect(0, 0, W, Hh); g.lineWidth = 4; g.lineJoin = 'round';
@@ -1110,7 +1175,7 @@
     try { // 결과를 먼저 보여 주고 영상은 그 뒤에서 받음. 이 기기에서 본 적이 있으면 받지 않음
       const [r, had] = await Promise.all([motionApi('get', { record_id: recordId }), cacheGet(recordId)]); if (!alive()) return; if (!r.ok) return errorView(bd, r.message);
       const d = r.data, k = d.track, mo = MO[d.motion], hit1 = had && had.n === k.t.length && Math.abs(had.t0 - k.t[0]) < 0.002 && had.w === k.w && had.h === k.h;
-      const shots = { w: k.w, h: k.h, blobs: hit1 ? had.blobs : new Array(k.t.length) };
+      const shots = { w: k.w, h: k.h, blobs: hit1 ? had.blobs : new Array(k.t.length), cam: k.cam || null };
       last = { shots, t: k.t };
       if (!hit1) (async () => {
         try { const v = await openVideo(await blob(), root, true); if (!alive()) return; const e = k.ev; await fill(v, k.t, shots, [e.hit, ...Object.values(e)].filter(i => Number.isInteger(i) && i >= 0 && i < k.t.length), alive); if (alive()) await cachePut(recordId, shots, k.t); }
@@ -1122,7 +1187,7 @@
         const base = { t: k.t, dt: k.dt, hit, T, kept: { ev, mk: { ball: k.ball || null, tip: k.tip || null, net: k.net || null }, tag: d.toss_tag || '', netH: k.netH || 0 } };
         if (k.netH) try { localStorage.getItem('sv_net_h') || localStorage.setItem('sv_net_h', k.netH); } catch { /* 저장 안 돼도 계속 */ }
         const ctx = { anchors: {}, ready: async () => {
-          ctx.lm = await progressLoad(bd, loadModel());
+          ctx.lm = await progressLoad(bd, loadModel()); if (!shots.cam) await camOf(shots, progress(bd, '장면을 준비하고 있어요', '잠깐이면 돼요.'), alive);
         } };
         d.next = steps(o, mo, bd, shots, base, ctx, T.q.reduce((s, q) => s + q, 0) / T.q.length, alive);
         const t = await Promise.race([o.prefs, new Promise(q => setTimeout(q, 2500))]); if (!alive()) return;
